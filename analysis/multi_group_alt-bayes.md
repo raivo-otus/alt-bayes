@@ -1,6 +1,6 @@
 # Probabilistic multi-group comparison of alpha diversity
 Rasmus Hindström
-2025-07-29
+2026-12-12
 
 - [0. Summary](#0-summary)
 - [1. Data preparation](#1-data-preparation)
@@ -23,27 +23,24 @@ Bayesian estimation with the `brms` package.
 
 # 1. Data preparation
 
-Preparing data from the `mia` package.
+The data is the `peerj13075` dataset from the `mia` package. The Shannon
+index is computed with `mia::addAlpha()` in `data-raw/make_data.R`,
+which writes the data frame loaded here.
 
 ``` r
-library(mia)
 library(dplyr)
 library(brms)
 library(bayesplot)
 library(dunn.test)
 library(ggplot2)
 library(patchwork)
+
+# Functions in R/
+pkgload::load_all(here::here(), quiet = TRUE)
 ```
 
 ``` r
-data("peerj13075", package = "mia")
-tse <- peerj13075
-tse <- addAlpha(
-    tse,
-    assay.type = "counts",
-    index = "shannon"
-)
-df <- as.data.frame(colData(tse))
+df <- readRDS(here::here("data", "dataset.rds"))
 ```
 
 # 2. Model fitting
@@ -57,31 +54,21 @@ which others are compared to.
 
 Model definition is as follows:
 
-$$
-y_{ik} \sim \text{t}(\nu, \mu_{ik}, \sigma_k)
-$$
+$$y_{ik} \sim \text{t}(\nu, \mu_{ik}, \sigma_k)$$
 
-$$
-\mu_{ik} = \beta_0 + \beta_k
-$$
+$$\mu_{ik} = \beta_0 + \beta_k$$
 
-$$
-\sigma_k = \gamma_0 + \gamma_k
-$$
+$$\sigma_k = \gamma_0 + \gamma_k$$
 
 *Default priors used by `brm()`*
 
-$$
-\nu \sim \gamma(2, 0.1)
-$$ $$
-\beta_0 \sim \text{t}(3, 1.3, 2.5)
-$$ $$
-\gamma_0 \sim \text{t}(3, 0, 2.5)
-$$
+$$\nu \sim \gamma(2, 0.1)$$
 
-$$
-\beta_k, \gamma_k \sim \mathrm{Uniform}
-$$
+$$\beta_0 \sim \text{t}(3, 1.3, 2.5)$$
+
+$$\gamma_0 \sim \text{t}(3, 0, 2.5)$$
+
+$$\beta_k, \gamma_k \sim \mathrm{Uniform}$$
 
 ``` r
 start <- proc.time()
@@ -94,14 +81,15 @@ fit <- brm(
     family = student(),
     iter = 4000,
     chains = 4,
-    cores = 4
+    cores = 4,
+    seed = 1
 )
 end <- proc.time()
 runTime_brm <- end - start
 ```
 
      Family: student 
-      Links: mu = identity; sigma = log; nu = identity 
+      Links: mu = identity; sigma = log 
     Formula: shannon ~ Age 
              sigma ~ Age
        Data: df (Number of observations: 58) 
@@ -110,16 +98,16 @@ runTime_brm <- end - start
 
     Regression Coefficients:
                         Estimate Est.Error l-95% CI u-95% CI Rhat Bulk_ESS Tail_ESS
-    Intercept               1.46      0.14     1.18     1.73 1.00     9424     5770
-    sigma_Intercept        -0.45      0.17    -0.76    -0.12 1.00     8332     5887
-    AgeElderly             -0.14      0.27    -0.68     0.38 1.00     8612     5900
-    AgeMiddle_age          -0.57      0.19    -0.94    -0.18 1.00     9629     5904
-    sigma_AgeElderly        0.34      0.25    -0.13     0.83 1.00     8496     6407
-    sigma_AgeMiddle_age    -0.26      0.25    -0.76     0.26 1.00     9142     6310
+    Intercept               1.46      0.14     1.17     1.74 1.00     9211     6155
+    sigma_Intercept        -0.44      0.17    -0.75    -0.11 1.00     8034     6067
+    AgeElderly             -0.15      0.27    -0.68     0.40 1.00     7477     5777
+    AgeMiddle_age          -0.57      0.20    -0.96    -0.18 1.00     9043     6014
+    sigma_AgeElderly        0.34      0.24    -0.13     0.84 1.00     8295     6448
+    sigma_AgeMiddle_age    -0.26      0.25    -0.74     0.25 1.00     8160     6533
 
     Further Distributional Parameters:
        Estimate Est.Error l-95% CI u-95% CI Rhat Bulk_ESS Tail_ESS
-    nu    24.33     14.47     5.88    60.72 1.00    10603     5646
+    nu    24.43     14.63     5.96    61.52 1.00     9525     5706
 
     Draws were sampled using sampling(NUTS). For each parameter, Bulk_ESS
     and Tail_ESS are effective sample size measures, and Rhat is the potential
@@ -208,31 +196,7 @@ p-value.
 <summary>Probabilities and Standardized Effect Size</summary>
 
 ``` r
-calc_cohenD_post <- function(mu_1, mu_2, sd_1, sd_2) {
-    # Calculates effect size from posterior draws
-    diff <- mu_1 - mu_2
-    pooled_sd <- sqrt((sd_1^2 + sd_2^2) / 2)
-    d <- diff / pooled_sd
-    mean_d <- mean(d)
-    ci_d <- quantile(d, probs = c(0.05, 0.95))
-    res <- list(
-        "d" = mean_d,
-        "ci" = ci_d
-    )
-    return(res)
-}
-
-calc_logfc_post <- function(mu_1, mu_2) {
-    # Calculates log fold change from posterior draws
-    logfc <- log2(mu_1 / mu_2)
-    mean_logfc <- mean(logfc)
-    ci_logfc <- quantile(logfc, probs = c(0.05, 0.95))
-    res <- list(
-        "logfc" = mean_logfc,
-        "ci" = ci_logfc
-    )
-    return(res)
-}
+# calc_cohenD_post() and calc_logfc_post() are defined in R/effect_size.R
 
 # Calculate effect sizes
 logfc_adult_elderly <- calc_logfc_post(plot_data$adult, plot_data$elderly)
@@ -310,9 +274,9 @@ knitr::kable(probabilities, caption = "", format = "pipe")
 
 | Comparison | Prob_lesser | LogFC | LogFC_ci_lower | LogFC_ci_upper | cohens_d | d_ci_lower | d_ci_upper |
 |:---|---:|---:|---:|---:|---:|---:|---:|
-| Adult vs Elderly | 0.287875 | 0.1668741 | -0.2885604 | 0.6715804 | 0.4911642 | -0.9590143 | 2.136760 |
-| Adult vs Middle age | 0.002625 | 0.7183928 | 0.3130507 | 1.1503023 | 0.9875781 | 0.4123324 | 1.795043 |
-| Elderly vs Middle age | 0.051500 | 0.5515186 | -0.0119695 | 1.1022164 | 0.8849451 | -0.0145154 | 2.068362 |
+| Adult vs Elderly | 0.285625 | 0.1696804 | -0.3000007 | 0.6864486 | 0.4915699 | -1.0331203 | 2.176433 |
+| Adult vs Middle age | 0.002250 | 0.7185288 | 0.2968704 | 1.1708044 | 0.9940659 | 0.3977790 | 1.803484 |
+| Elderly vs Middle age | 0.054000 | 0.5488483 | -0.0155537 | 1.1107611 | 0.8504222 | -0.0195375 | 2.037952 |
 
 Notice, that these are not classical p-values, but posterior
 probabilities. The probabilities of observing a lower shannon index in
@@ -446,19 +410,19 @@ dunn.test(df$shannon, df$Age, method = "bh", kw = FALSE)
 ```
 
 
-                               Comparison of x by group                            
-                                 (Benjamini-Hochberg)                              
-    Col Mean-|
-    Row Mean |      Adult    Elderly
-    ---------+----------------------
-     Elderly |   0.672628
-             |     0.2506
-             |
-    Middle_a |   2.733071   1.956873
-             |    0.0094*     0.0378
+                       Dunn's Pairwise Comparison of x by group                   
+                                 (Benjamini-Hochberg)                             
+    Col Mean-│
+    Row Mean │      Adult    Elderly
+    ─────────┼──────────────────────
+     Elderly │   0.672628
+             │     0.2506 
+             │
+    Middle_a │   2.733071   1.956873
+             │     0.0094*    0.0378 
 
-    alpha = 0.05
-    Reject Ho if p <= alpha/2
+    FDR = 0.05
+    Reject Ho if p ≤ FDR/2 with stopping rule, where p = Pr(Z ≥ |z|)
 
 ``` r
 end <- proc.time()
@@ -496,9 +460,9 @@ knitr::kable(runTimes, caption = "", format = "pipe")
 
 | method                  | time_seconds |
 |:------------------------|-------------:|
-| Bayesian estimation     |       83.126 |
-| ANOVA + t.test          |        0.005 |
-| ANOVA + HSD             |        0.007 |
+| Bayesian estimation     |       29.488 |
+| ANOVA + t.test          |        0.003 |
+| ANOVA + HSD             |        0.005 |
 | Kruskal-Wallis + Dunn’s |        0.006 |
 
 Although the methods are in aggreement that the significant outlier is

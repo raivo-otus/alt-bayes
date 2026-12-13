@@ -1,0 +1,29 @@
+Package: altbayes
+Title: Probabilistic alternatives to group comparisons in microbiome research
+Version: 0.0.0.9000
+Authors@R:
+    person("Rasmus", "Hindström", role = c("aut", "cre"))
+Description: Research compendium that demonstrates probabilistic alternatives
+    to classical group comparisons (t-test, ANOVA, Kruskal-Wallis) on the alpha
+    diversity of microbiome samples, using Bayesian estimation with brms. See
+    README.md for how to build the data and render the reports.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Suggests:
+    SummarizedExperiment,
+    TreeSummarizedExperiment,
+    bayesplot,
+    brms,
+    dplyr,
+    dunn.test,
+    ggplot2,
+    here,
+    knitr,
+    mia,
+    patchwork,
+    pkgload,
+    rmarkdown,
+    testthat
+Roxygen: list(markdown = TRUE)
+Config/compendium/size: medium
+RoxygenNote: 7.3.3

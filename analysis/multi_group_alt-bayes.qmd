@@ -16,33 +16,30 @@ with a group-level effect, which is estimated using Bayesian estimation with the
 
 # 1. Data preparation
 
-Preparing data from the `mia` package.
+The data is the `peerj13075` dataset from the `mia` package. The Shannon index is
+computed with `mia::addAlpha()` in `data-raw/make_data.R`, which writes the data
+frame loaded here.
 
 ```{r}
 #| label: load-libraries
 #| code-summary: Load required libraries
 #| echo: true
 #| output: false
-library(mia)
 library(dplyr)
 library(brms)
 library(bayesplot)
 library(dunn.test)
 library(ggplot2)
 library(patchwork)
+
+# Functions in R/
+pkgload::load_all(here::here(), quiet = TRUE)
 ```
 
 ```{r}
 #| label: prepare-data
 #| code-summary: prepare example data
-data("peerj13075", package = "mia")
-tse <- peerj13075
-tse <- addAlpha(
-    tse,
-    assay.type = "counts",
-    index = "shannon"
-)
-df <- as.data.frame(colData(tse))
+df <- readRDS(here::here("data", "dataset.rds"))
 ```
 
 # 2. Model fitting
@@ -101,7 +98,8 @@ fit <- brm(
     family = student(),
     iter = 4000,
     chains = 4,
-    cores = 4
+    cores = 4,
+    seed = 1
 )
 end <- proc.time()
 runTime_brm <- end - start
@@ -196,31 +194,7 @@ is appropriate, akin to a classical p-value.
 #| code-fold: true
 #| code-summary: Probabilities and Standardized Effect Size
 
-calc_cohenD_post <- function(mu_1, mu_2, sd_1, sd_2) {
-    # Calculates effect size from posterior draws
-    diff <- mu_1 - mu_2
-    pooled_sd <- sqrt((sd_1^2 + sd_2^2) / 2)
-    d <- diff / pooled_sd
-    mean_d <- mean(d)
-    ci_d <- quantile(d, probs = c(0.05, 0.95))
-    res <- list(
-        "d" = mean_d,
-        "ci" = ci_d
-    )
-    return(res)
-}
-
-calc_logfc_post <- function(mu_1, mu_2) {
-    # Calculates log fold change from posterior draws
-    logfc <- log2(mu_1 / mu_2)
-    mean_logfc <- mean(logfc)
-    ci_logfc <- quantile(logfc, probs = c(0.05, 0.95))
-    res <- list(
-        "logfc" = mean_logfc,
-        "ci" = ci_logfc
-    )
-    return(res)
-}
+# calc_cohenD_post() and calc_logfc_post() are defined in R/effect_size.R
 
 # Calculate effect sizes
 logfc_adult_elderly <- calc_logfc_post(plot_data$adult, plot_data$elderly)

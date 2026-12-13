@@ -28,6 +28,8 @@ information, and is typically close to normally distributed.
 Here a dataset from the `mia` package is used to demonstrate the comparison and 
 interpretation differences between the two sample t-test (Welch t-test) and an
 alternative probabilistic approach with Bayesian estimation using the `brms` package.
+The Shannon index is computed with `mia::addAlpha()` in `data-raw/make_data.R`, which
+writes the data frame loaded here.
 
 ```{r}
 #| label: load-libraries
@@ -35,7 +37,6 @@ alternative probabilistic approach with Bayesian estimation using the `brms` pac
 #| echo: true
 #| output: false 
 
-library(mia)
 library(dplyr)
 library(brms)
 library(bayesplot)
@@ -45,16 +46,7 @@ library(bayesplot)
 #| label: prepare-data
 #| code-summary: prepare example data
 
-data("peerj13075", package = "mia")
-tse <- peerj13075
-
-tse <- addAlpha(
-    tse,
-    assay.type = "counts",
-    index = "shannon"
-)
-
-df <- as.data.frame(colData(tse))
+df <- readRDS(here::here("data", "dataset.rds"))
 ```
 
 # 2. Bayesian estimation
@@ -85,7 +77,8 @@ fit <- brm(
     family = student,
     iter = 4000,
     chains = 4,
-    cores = 4
+    cores = 4,
+    seed = 1
 )
 ```
 
