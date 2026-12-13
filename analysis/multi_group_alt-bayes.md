@@ -1,6 +1,6 @@
 # Probabilistic multi-group comparison of alpha diversity
 Rasmus Hindström
-2026-12-12
+2026-12-13
 
 - [0. Summary](#0-summary)
 - [1. Data preparation](#1-data-preparation)
@@ -130,14 +130,15 @@ draws <- as_draws_df(fit)
 population <- c(draws$b_Intercept, draws$b_Intercept + draws$b_AgeMiddle_age,  draws$b_Intercept + draws$b_AgeElderly)
 pop_mean <- mean(population)
 
+# sigma is modelled on the log scale, so exp() returns it to the Shannon scale
 plot_data <- data.frame(
     pop_mean = pop_mean,
     adult = draws$b_Intercept,
-    adult_sd = draws$b_sigma_Intercept,
+    adult_sd = exp(draws$b_sigma_Intercept),
     elderly = draws$b_Intercept + draws$b_AgeElderly,
-    elderly_sd = draws$b_sigma_Intercept + draws$b_sigma_AgeElderly,
+    elderly_sd = exp(draws$b_sigma_Intercept + draws$b_sigma_AgeElderly),
     middle_age = draws$b_Intercept + draws$b_AgeMiddle_age,
-    middle_age_sd = draws$b_sigma_Intercept + draws$b_sigma_AgeMiddle_age
+    middle_age_sd = exp(draws$b_sigma_Intercept + draws$b_sigma_AgeMiddle_age)
 )
 
 p1 <- ggplot(data = plot_data) +
@@ -274,9 +275,9 @@ knitr::kable(probabilities, caption = "", format = "pipe")
 
 | Comparison | Prob_lesser | LogFC | LogFC_ci_lower | LogFC_ci_upper | cohens_d | d_ci_lower | d_ci_upper |
 |:---|---:|---:|---:|---:|---:|---:|---:|
-| Adult vs Elderly | 0.285625 | 0.1696804 | -0.3000007 | 0.6864486 | 0.4915699 | -1.0331203 | 2.176433 |
-| Adult vs Middle age | 0.002250 | 0.7185288 | 0.2968704 | 1.1708044 | 0.9940659 | 0.3977790 | 1.803484 |
-| Elderly vs Middle age | 0.054000 | 0.5488483 | -0.0155537 | 1.1107611 | 0.8504222 | -0.0195375 | 2.037952 |
+| Adult vs Elderly | 0.285625 | 0.1696804 | -0.3893673 | 0.8069341 | 0.1870783 | -0.4963349 | 0.8550136 |
+| Adult vs Middle age | 0.002250 | 0.7185288 | 0.2185506 | 1.2860453 | 0.9817438 | 0.2852316 | 1.7099168 |
+| Elderly vs Middle age | 0.054000 | 0.5488483 | -0.1397774 | 1.2179122 | 0.5763648 | -0.1257673 | 1.3053962 |
 
 Notice, that these are not classical p-values, but posterior
 probabilities. The probabilities of observing a lower shannon index in
@@ -460,9 +461,9 @@ knitr::kable(runTimes, caption = "", format = "pipe")
 
 | method                  | time_seconds |
 |:------------------------|-------------:|
-| Bayesian estimation     |       29.488 |
+| Bayesian estimation     |       29.814 |
 | ANOVA + t.test          |        0.003 |
-| ANOVA + HSD             |        0.005 |
+| ANOVA + HSD             |        0.006 |
 | Kruskal-Wallis + Dunn’s |        0.006 |
 
 Although the methods are in aggreement that the significant outlier is

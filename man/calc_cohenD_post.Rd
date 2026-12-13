@@ -11,11 +11,12 @@ calc_cohenD_post(mu_1, mu_2, sd_1, sd_2)
 
 \item{sd_1, sd_2}{Numeric vectors of posterior draws of the two group standard
 deviations, on the scale of the response. \code{brms} models \code{sigma} on the log
-scale when it has its own formula: such draws need \code{exp()} first.}
+scale when it has its own formula: such draws need \code{exp()} first. Values
+that are not positive are an error.}
 }
 \value{
-A list with \code{d}, the posterior mean of Cohen's d, and \code{ci}, its 5\%
-and 95\% quantiles (a 90\% credible interval).
+A list with \code{d}, the posterior mean of Cohen's d, and \code{ci}, its 2.5\%
+and 97.5\% quantiles (a 95\% credible interval).
 }
 \description{
 Computes Cohen's d for every posterior draw, with the standard deviations

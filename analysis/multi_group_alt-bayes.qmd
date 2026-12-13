@@ -132,14 +132,15 @@ draws <- as_draws_df(fit)
 population <- c(draws$b_Intercept, draws$b_Intercept + draws$b_AgeMiddle_age,  draws$b_Intercept + draws$b_AgeElderly)
 pop_mean <- mean(population)
 
+# sigma is modelled on the log scale, so exp() returns it to the Shannon scale
 plot_data <- data.frame(
     pop_mean = pop_mean,
     adult = draws$b_Intercept,
-    adult_sd = draws$b_sigma_Intercept,
+    adult_sd = exp(draws$b_sigma_Intercept),
     elderly = draws$b_Intercept + draws$b_AgeElderly,
-    elderly_sd = draws$b_sigma_Intercept + draws$b_sigma_AgeElderly,
+    elderly_sd = exp(draws$b_sigma_Intercept + draws$b_sigma_AgeElderly),
     middle_age = draws$b_Intercept + draws$b_AgeMiddle_age,
-    middle_age_sd = draws$b_sigma_Intercept + draws$b_sigma_AgeMiddle_age
+    middle_age_sd = exp(draws$b_sigma_Intercept + draws$b_sigma_AgeMiddle_age)
 )
 
 p1 <- ggplot(data = plot_data) +

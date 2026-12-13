@@ -11,8 +11,8 @@ calc_logfc_post(mu_1, mu_2)
 }
 \value{
 A list with \code{logfc}, the posterior mean of the log2 fold change of
-\code{mu_1} over \code{mu_2}, and \code{ci}, its 5\% and 95\% quantiles (a 90\% credible
-interval).
+\code{mu_1} over \code{mu_2}, and \code{ci}, its 2.5\% and 97.5\% quantiles (a 95\%
+credible interval).
 }
 \description{
 Computes the log2 ratio of two group means for every posterior draw and
