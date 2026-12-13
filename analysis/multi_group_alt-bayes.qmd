@@ -5,6 +5,11 @@ date: last-modified
 format:
     gfm:
         toc: true
+    html:
+        toc: true
+        embed-resources: true
+        html-math-method: mathml
+format-links: false
 ---
 
 # 0. Summary

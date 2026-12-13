@@ -72,8 +72,12 @@ nix-shell --run "quarto render analysis/two_group_alt-bayes.qmd"
 nix-shell --run "quarto render analysis/multi_group_alt-bayes.qmd"
 ```
 
-Each report compiles and samples a Stan model, which takes a minute or two. The
-models use a fixed seed, but posterior summaries can still differ slightly
+Each render writes a `.md` version, which is tracked and read on GitHub, and a
+self-contained `.html` version, which is not tracked. Add `--to html` or `--to gfm`
+to render only one of them.
+
+Each report compiles and samples Stan models, once per format, which takes a few
+minutes in total. The models use a fixed seed, but posterior summaries can still differ slightly
 between platforms.
 
 ## Licence
