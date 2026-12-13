@@ -1,6 +1,6 @@
 # Probabilistic alternative to 2 group t-test
 Rasmus Hindström
-2026-12-12
+2026-12-13
 
 - [0. Summary](#0-summary)
 - [1. Data preparation](#1-data-preparation)
@@ -42,6 +42,10 @@ loaded here.
 library(dplyr)
 library(brms)
 library(bayesplot)
+
+# Common seed for the model fits and for random draws in plots
+seed <- 1
+set.seed(seed)
 ```
 
 ``` r
@@ -57,11 +61,15 @@ case the group means and variances. Using a Student’s t-distribution and
 estimating $\nu$ allows for a more robust model that is less sensitive
 to outliers.
 
-$$y_{ik} \sim \mathcal{T}(\nu, \mu_k, \sigma_k^2)$$
+$$y_{ik} \sim \mathcal{T}(\nu, \mu_k, \sigma_k)$$
 
 $$ \mu_k = \beta_0 + \beta_k$$
 
-$$ \sigma_k^2 = \gamma_0 + \gamma_k$$
+$$ \log(\sigma_k) = \gamma_0 + \gamma_k$$
+
+`brms` models $\sigma$ on the log scale, so the `sigma` coefficients in
+the model summary need to be exponentiated to be read on the scale of
+the Shannon index.
 
 ``` r
 # Fit Bayesian model (default priors)
@@ -75,7 +83,7 @@ fit <- brm(
     iter = 4000,
     chains = 4,
     cores = 4,
-    seed = 1
+    seed = seed
 )
 ```
 

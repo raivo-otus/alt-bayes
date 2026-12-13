@@ -37,6 +37,10 @@ library(patchwork)
 
 # Functions in R/
 pkgload::load_all(here::here(), quiet = TRUE)
+
+# Common seed for the model fits and for random draws in plots
+seed <- 1
+set.seed(seed)
 ```
 
 ``` r
@@ -58,7 +62,11 @@ $$y_{ik} \sim \text{t}(\nu, \mu_{ik}, \sigma_k)$$
 
 $$\mu_{ik} = \beta_0 + \beta_k$$
 
-$$\sigma_k = \gamma_0 + \gamma_k$$
+$$\log(\sigma_k) = \gamma_0 + \gamma_k$$
+
+`brms` models $\sigma$ on the log scale, so the `sigma` coefficients in
+the model summary need to be exponentiated to be read on the scale of
+the Shannon index.
 
 *Default priors used by `brm()`*
 
@@ -82,7 +90,7 @@ fit <- brm(
     iter = 4000,
     chains = 4,
     cores = 4,
-    seed = 1
+    seed = seed
 )
 end <- proc.time()
 runTime_brm <- end - start
@@ -461,10 +469,10 @@ knitr::kable(runTimes, caption = "", format = "pipe")
 
 | method                  | time_seconds |
 |:------------------------|-------------:|
-| Bayesian estimation     |       29.814 |
-| ANOVA + t.test          |        0.003 |
-| ANOVA + HSD             |        0.006 |
-| Kruskal-Wallis + Dunn’s |        0.006 |
+| Bayesian estimation     |       30.685 |
+| ANOVA + t.test          |        0.002 |
+| ANOVA + HSD             |        0.004 |
+| Kruskal-Wallis + Dunn’s |        0.005 |
 
 Although the methods are in aggreement that the significant outlier is
 the `Middle age` group. The classical methods are only able to provide a
