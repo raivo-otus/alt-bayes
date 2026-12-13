@@ -6,7 +6,9 @@ Rasmus Hindström
 - [1. Data preparation](#1-data-preparation)
 - [2. Bayesian estimation](#2-bayesian-estimation)
   - [2.1. Model diagnostics](#21-model-diagnostics)
+  - [2.2. Inference](#22-inference)
 - [3. Welch t-test](#3-welch-t-test)
+- [4. Conclusions](#4-conclusions)
 - [Bibliography](#bibliography)
 - [Session Info](#session-info)
 
@@ -42,6 +44,7 @@ loaded here.
 library(dplyr)
 library(brms)
 library(bayesplot)
+library(rstatix)
 
 # Common seed for the model fits and for random draws in plots
 seed <- 1
@@ -148,6 +151,47 @@ posterior predictive plot shows that the model is able to capture the
 observed data well enough. However, the two peaked nature of the data is
 not captured.
 
+## 2.2. Inference
+
+Inference can directly be made from the posterior draws.
+
+``` r
+draws <- as_draws_df(fit)
+post_mixed <- draws$b_Intercept
+post_veg <- draws$b_Intercept + draws$b_DietVeg
+
+# Probability of mixed > veg?
+p_mixed <- mean(post_mixed > post_veg)
+
+# Log2fc effect size?
+log2fc <- log2(post_mixed / post_veg)
+mean_log2fc <- mean(log2fc)
+ci_log2fc <- quantile(log2fc, probs = c(0.025, 0.975))
+
+cat("Prob(mixed > veg) = ", p_mixed)
+```
+
+    Prob(mixed > veg) =  0.537625
+
+``` r
+cat("\nMean fc: ", mean_log2fc)
+```
+
+
+    Mean fc:  0.01638681
+
+``` r
+cat("\nCI: ", ci_log2fc[1], " - ", ci_log2fc[2])
+```
+
+
+    CI:  -0.466777  -  0.4734011
+
+Here we see a close to 50% probability that the mixed diet group has a
+higher mean shannon diversity then the vegetarian diet group. Also the
+95% credible interval covers zero. Across diet, Shannon index does not
+seem to differ in this data.
+
 # 3. Welch t-test
 
 Welch t-test frees the assumption of equal variances between the two
@@ -161,7 +205,8 @@ under the null hypothesis. The null hypothesis states that there is no
 difference between the two groups.
 
 ``` r
-t.test(shannon ~ Diet, data = df, var.equal = FALSE)
+tt_res <- t.test(formula = shannon ~ Diet, data = df, var.equal = FALSE)
+tt_res
 ```
 
 
@@ -177,13 +222,36 @@ t.test(shannon ~ Diet, data = df, var.equal = FALSE)
                1.270704            1.236754 
 
 The p-value suggests that there is no significant difference between the
-two groups. We fail to reject the null hypothesis.
+two groups. Also the 95% confidence interval covers zero. We fail to
+reject the null hypothesis, but cannot make probabilistic statements.
+
+``` r
+d <- cohens_d(
+    data = df,
+    formula = shannon ~ Diet
+)
+
+cat("Cohen's D: ", d$effsize, "\n")
+```
+
+    Cohen's D:  0.04571875 
+
+In addition, the effect size is negligible.
+
+# 4. Conclusions
+
+Using a probabilisitic framework comparing means give comperable results
+to the classical Welch t-test. However the inference is arguably more
+straight forward, and easier to grasp. Probabilistic statements are
+possible, and working with posterior draws is intuitive.
+
+The benefit of the probabilistic approach to group comparisons will
+become more clear, as we move to multi-group comparisons. The same
+framework is expandable and inference is similar. Unlike with classical
+tests, where careful consideration has to be made choice of test,
+post-hoc corrections, and their assumptions and interpretation.
 
 # Bibliography
-
-- Kruschke, J. K. (2013). Bayesian estimation supersedes the t test.
-  Journal of Experimental Psychology: General, 142(2), 573–603.
-  https://doi.org/10.1037/a0029146
 
 - Vuorre, Matti. 2017. “How to Compare Two Groups with Robust Bayesian
   Estimation in R.” January 2, 2017.
@@ -213,29 +281,32 @@ sessionInfo()
     [1] stats     graphics  grDevices utils     datasets  methods   base     
 
     other attached packages:
-    [1] bayesplot_1.15.0 brms_2.23.0      Rcpp_1.1.1       dplyr_1.2.0     
+    [1] rstatix_0.7.3    bayesplot_1.15.0 brms_2.23.0      Rcpp_1.1.1      
+    [5] dplyr_1.2.0     
 
     loaded via a namespace (and not attached):
-     [1] bridgesampling_1.2-1  tensorA_0.36.2.1      generics_0.1.4       
-     [4] stringi_1.8.7         lattice_0.22-9        digest_0.6.39        
-     [7] magrittr_2.0.4        evaluate_1.0.5        grid_4.5.3           
-    [10] estimability_1.5.1    RColorBrewer_1.1-3    mvtnorm_1.3-6        
-    [13] fastmap_1.2.0         plyr_1.8.9            rprojroot_2.1.1      
-    [16] jsonlite_2.0.0        Matrix_1.7-4          processx_3.8.6       
-    [19] pkgbuild_1.4.8        backports_1.5.0       ps_1.9.1             
-    [22] gridExtra_2.3         Brobdingnag_1.2-9     QuickJSR_1.9.0       
-    [25] scales_1.4.0          codetools_0.2-20      abind_1.4-8          
-    [28] cli_3.6.5             rlang_1.1.7           withr_3.0.2          
-    [31] yaml_2.3.12           StanHeaders_2.32.10   inline_0.3.21        
-    [34] rstan_2.32.7          tools_4.5.3           parallel_4.5.3       
-    [37] reshape2_1.4.5        rstantools_2.6.0      checkmate_2.3.4      
-    [40] coda_0.19-4.1         ggplot2_4.0.2         here_1.0.2           
-    [43] vctrs_0.7.1           posterior_1.6.1       R6_2.6.1             
-    [46] stats4_4.5.3          matrixStats_1.5.0     lifecycle_1.0.5      
-    [49] emmeans_2.0.2         stringr_1.6.0         callr_3.7.6          
-    [52] pkgconfig_2.0.3       RcppParallel_5.1.11-2 pillar_1.11.1        
-    [55] gtable_0.3.6          loo_2.9.0             glue_1.8.0           
-    [58] xfun_0.56             tibble_3.3.1          tidyselect_1.2.1     
-    [61] knitr_1.51            farver_2.1.2          htmltools_0.5.9      
-    [64] nlme_3.1-168          labeling_0.4.3        rmarkdown_2.30       
-    [67] compiler_4.5.3        S7_0.2.1              distributional_0.6.0 
+     [1] gtable_0.3.6          tensorA_0.36.2.1      xfun_0.56            
+     [4] ggplot2_4.0.2         QuickJSR_1.9.0        processx_3.8.6       
+     [7] inline_0.3.21         lattice_0.22-9        callr_3.7.6          
+    [10] vctrs_0.7.1           tools_4.5.3           ps_1.9.1             
+    [13] generics_0.1.4        stats4_4.5.3          parallel_4.5.3       
+    [16] tibble_3.3.1          pkgconfig_2.0.3       Matrix_1.7-4         
+    [19] checkmate_2.3.4       RColorBrewer_1.1-3    S7_0.2.1             
+    [22] distributional_0.6.0  RcppParallel_5.1.11-2 lifecycle_1.0.5      
+    [25] compiler_4.5.3        farver_2.1.2          stringr_1.6.0        
+    [28] Brobdingnag_1.2-9     codetools_0.2-20      carData_3.0-6        
+    [31] htmltools_0.5.9       yaml_2.3.12           Formula_1.2-5        
+    [34] pillar_1.11.1         car_3.1-5             tidyr_1.3.2          
+    [37] StanHeaders_2.32.10   bridgesampling_1.2-1  abind_1.4-8          
+    [40] nlme_3.1-168          posterior_1.6.1       rstan_2.32.7         
+    [43] tidyselect_1.2.1      digest_0.6.39         mvtnorm_1.3-6        
+    [46] stringi_1.8.7         reshape2_1.4.5        purrr_1.2.1          
+    [49] labeling_0.4.3        rprojroot_2.1.1       fastmap_1.2.0        
+    [52] grid_4.5.3            here_1.0.2            cli_3.6.5            
+    [55] magrittr_2.0.4        loo_2.9.0             pkgbuild_1.4.8       
+    [58] broom_1.0.12          withr_3.0.2           scales_1.4.0         
+    [61] backports_1.5.0       estimability_1.5.1    rmarkdown_2.30       
+    [64] emmeans_2.0.2         matrixStats_1.5.0     gridExtra_2.3        
+    [67] coda_0.19-4.1         evaluate_1.0.5        knitr_1.51           
+    [70] rstantools_2.6.0      rlang_1.1.7           glue_1.8.0           
+    [73] jsonlite_2.0.0        plyr_1.8.9            R6_2.6.1             

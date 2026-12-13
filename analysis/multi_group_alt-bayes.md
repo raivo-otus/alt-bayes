@@ -12,14 +12,13 @@ Rasmus Hindström
   testing](#5-classical-approachs-to-multi-group-testing)
   - [5.1. ANOVA](#51-anova)
   - [5.2. Kruskal-Wallis](#52-kruskal-wallis)
-- [6. Conclusions](#6-conclusions)
+- [6. Benchmarking speed](#6-benchmarking-speed)
 
 # 0. Summary
 
 This report demonstrates the use and interpretation of a probabilisitc
-alternative to multi-group comparisons of alpha diversity. The basis is
-a multi-level model with a group-level effect, which is estimated using
-Bayesian estimation with the `brms` package.
+alternative to multi-group comparisons of alpha diversity. Group means
+are estimated using a linear model fit with the `brms` package.
 
 # 1. Data preparation
 
@@ -34,6 +33,8 @@ library(bayesplot)
 library(dunn.test)
 library(ggplot2)
 library(patchwork)
+library(rstatix)
+library(microbenchmark)
 
 # Functions in R/
 pkgload::load_all(here::here(), quiet = TRUE)
@@ -49,20 +50,21 @@ df <- readRDS(here::here("data", "dataset.rds"))
 
 # 2. Model fitting
 
-The model is fitted using the `brm` function from the `brms` package.
-Reponse variable is the Shannon index, and the grouping variable is the
+The model is fit using the `brm` function from the `brms` package. The
+response variable is the Shannon index, and the grouping variable is the
 3 classes of `age`; `Adult`, `Middle_age`, and `Elderly`.
 
-The model is parametrized with the group `Adult` as the baseline to
-which others are compared to.
+The model is parametrized to model the group means directly, with no
+intercept. Groups are allowed unequal variance, and means are modeled
+from a t distrubtion. The shape parameter $\nu$ is estimated from data.
 
 Model definition is as follows:
 
 $$y_{ik} \sim \text{t}(\nu, \mu_{ik}, \sigma_k)$$
 
-$$\mu_{ik} = \beta_0 + \beta_k$$
+$$\mu_{ik} = \beta_k$$
 
-$$\log(\sigma_k) = \gamma_0 + \gamma_k$$
+$$\log(\sigma_k) = \gamma_k$$
 
 `brms` models $\sigma$ on the log scale, so the `sigma` coefficients in
 the model summary need to be exponentiated to be read on the scale of
@@ -72,58 +74,53 @@ the Shannon index.
 
 $$\nu \sim \gamma(2, 0.1)$$
 
-$$\beta_0 \sim \text{t}(3, 1.3, 2.5)$$
-
-$$\gamma_0 \sim \text{t}(3, 0, 2.5)$$
-
 $$\beta_k, \gamma_k \sim \mathrm{Uniform}$$
 
 ``` r
-start <- proc.time()
+# Model with no partial pooling 
 fit <- brm(
     formula = bf(
-        shannon ~ Age,
-        sigma ~ Age
+        shannon ~ 0 + Age,
+        sigma ~ 0 + Age
     ),
     data = df,
     family = student(),
+    #control = list(adapt_delta = 0.9), # If divergence issues
+    algorithm = "sampling",
     iter = 4000,
     chains = 4,
     cores = 4,
     seed = seed
 )
-end <- proc.time()
-runTime_brm <- end - start
 ```
 
      Family: student 
       Links: mu = identity; sigma = log 
-    Formula: shannon ~ Age 
-             sigma ~ Age
+    Formula: shannon ~ 0 + Age 
+             sigma ~ 0 + Age
        Data: df (Number of observations: 58) 
       Draws: 4 chains, each with iter = 4000; warmup = 2000; thin = 1;
              total post-warmup draws = 8000
 
     Regression Coefficients:
                         Estimate Est.Error l-95% CI u-95% CI Rhat Bulk_ESS Tail_ESS
-    Intercept               1.46      0.14     1.17     1.74 1.00     9211     6155
-    sigma_Intercept        -0.44      0.17    -0.75    -0.11 1.00     8034     6067
-    AgeElderly             -0.15      0.27    -0.68     0.40 1.00     7477     5777
-    AgeMiddle_age          -0.57      0.20    -0.96    -0.18 1.00     9043     6014
-    sigma_AgeElderly        0.34      0.24    -0.13     0.84 1.00     8295     6448
-    sigma_AgeMiddle_age    -0.26      0.25    -0.74     0.25 1.00     8160     6533
+    AgeAdult                1.46      0.14     1.18     1.73 1.00    10739     5172
+    AgeElderly              1.31      0.24     0.84     1.77 1.00    10549     5222
+    AgeMiddle_age           0.89      0.14     0.62     1.15 1.00     9496     5607
+    sigma_AgeAdult         -0.45      0.17    -0.77    -0.11 1.00    10572     5864
+    sigma_AgeElderly       -0.11      0.19    -0.47     0.28 1.00    10090     5233
+    sigma_AgeMiddle_age    -0.71      0.20    -1.07    -0.30 1.00    11251     5966
 
     Further Distributional Parameters:
        Estimate Est.Error l-95% CI u-95% CI Rhat Bulk_ESS Tail_ESS
-    nu    24.43     14.63     5.96    61.52 1.00     9525     5706
+    nu    24.32     14.43     5.91    60.58 1.00    11061     5430
 
     Draws were sampled using sampling(NUTS). For each parameter, Bulk_ESS
     and Tail_ESS are effective sample size measures, and Rhat is the potential
     scale reduction factor on split chains (at convergence, Rhat = 1).
 
 Interpreting the coefficients and 95% CI we can already make the
-observation that the groups `Adult` and `Middle age` differ. The
-`Middle age` group appears to have a lower Shannon diversity.
+observation that the groups appear to have rather different means.
 
 Further plotting is required to make conclusions on other pair wise
 comparisons.
@@ -135,18 +132,18 @@ comparisons.
 
 ``` r
 draws <- as_draws_df(fit)
-population <- c(draws$b_Intercept, draws$b_Intercept + draws$b_AgeMiddle_age,  draws$b_Intercept + draws$b_AgeElderly)
+population <- c(draws$b_AgeAdult, draws$b_AgeMiddle_age, draws$b_AgeElderly)
 pop_mean <- mean(population)
 
 # sigma is modelled on the log scale, so exp() returns it to the Shannon scale
 plot_data <- data.frame(
     pop_mean = pop_mean,
-    adult = draws$b_Intercept,
-    adult_sd = exp(draws$b_sigma_Intercept),
-    elderly = draws$b_Intercept + draws$b_AgeElderly,
-    elderly_sd = exp(draws$b_sigma_Intercept + draws$b_sigma_AgeElderly),
-    middle_age = draws$b_Intercept + draws$b_AgeMiddle_age,
-    middle_age_sd = exp(draws$b_sigma_Intercept + draws$b_sigma_AgeMiddle_age)
+    adult = draws$b_AgeAdult,
+    adult_sd = exp(draws$b_sigma_AgeAdult),
+    elderly = draws$b_AgeElderly,
+    elderly_sd = exp(draws$b_sigma_AgeElderly),
+    middle_age = draws$b_AgeMiddle_age,
+    middle_age_sd = exp(draws$b_sigma_AgeMiddle_age)
 )
 
 p1 <- ggplot(data = plot_data) +
@@ -283,9 +280,9 @@ knitr::kable(probabilities, caption = "", format = "pipe")
 
 | Comparison | Prob_lesser | LogFC | LogFC_ci_lower | LogFC_ci_upper | cohens_d | d_ci_lower | d_ci_upper |
 |:---|---:|---:|---:|---:|---:|---:|---:|
-| Adult vs Elderly | 0.285625 | 0.1696804 | -0.3893673 | 0.8069341 | 0.1870783 | -0.4963349 | 0.8550136 |
-| Adult vs Middle age | 0.002250 | 0.7185288 | 0.2185506 | 1.2860453 | 0.9817438 | 0.2852316 | 1.7099168 |
-| Elderly vs Middle age | 0.054000 | 0.5488483 | -0.1397774 | 1.2179122 | 0.5763648 | -0.1257673 | 1.3053962 |
+| Adult vs Elderly | 0.291500 | 0.1700366 | -0.3844344 | 0.8322867 | 0.1861005 | -0.4968767 | 0.8546424 |
+| Adult vs Middle age | 0.003375 | 0.7201053 | 0.2247233 | 1.2923639 | 0.9835912 | 0.3032934 | 1.6911128 |
+| Elderly vs Middle age | 0.059500 | 0.5500687 | -0.1769611 | 1.2317583 | 0.5798044 | -0.1599422 | 1.3225349 |
 
 Notice, that these are not classical p-values, but posterior
 probabilities. The probabilities of observing a lower shannon index in
@@ -319,10 +316,7 @@ ANOVA would be the closest classical alternative. Assumptions in ANOVA
 are normality and equal variance.
 
 ``` r
-start <- proc.time() 
 res_anova <- aov(shannon ~ Age, data = df)
-end <- proc.time()
-runTime_anova <- end - start
 
 summary(res_anova)
 ```
@@ -341,7 +335,6 @@ which require adjusting p-values due to being post-hoc tests.
 
 ``` r
 # Pairwise t-test
-start <- proc.time()
 pairwise.t.test(df$shannon, df$Age, p.adjust = "fdr")
 ```
 
@@ -357,11 +350,7 @@ pairwise.t.test(df$shannon, df$Age, p.adjust = "fdr")
     P value adjustment method: fdr 
 
 ``` r
-end <- proc.time()
-runTime_pwt <- end - start
-
 # HSD
-start <- proc.time()
 TukeyHSD(aov(shannon ~ Age, data = df))
 ```
 
@@ -375,11 +364,6 @@ TukeyHSD(aov(shannon ~ Age, data = df))
     Elderly-Adult      -0.1477303 -0.6783059  0.38284533 0.7814198
     Middle_age-Adult   -0.5690925 -1.1182905 -0.01989461 0.0406666
     Middle_age-Elderly -0.4213623 -1.0060281  0.16330359 0.2011258
-
-``` r
-end <- proc.time()
-runTime_hsd <- end - start
-```
 
 Both post-hoc tests point to the significant difference between the
 groups `Adult` and `Middle age`. In the pairwise t-test the difference
@@ -395,7 +379,6 @@ significance has been tested. Kruskal-Wallis is typically paired with
 Dunn’s post-hoc test.
 
 ``` r
-start <- proc.time()
 kruskal.test(shannon ~ Age, df)
 ```
 
@@ -405,16 +388,10 @@ kruskal.test(shannon ~ Age, df)
     data:  shannon by Age
     Kruskal-Wallis chi-squared = 7.7239, df = 2, p-value = 0.02103
 
-``` r
-end <- proc.time()
-runTime_kw <- end - start
-```
-
 We get a p-value \< 0.05, so there are ‘significant’ differences within
 the groups.
 
 ``` r
-start <- proc.time()
 dunn.test(df$shannon, df$Age, method = "bh", kw = FALSE)
 ```
 
@@ -433,46 +410,66 @@ dunn.test(df$shannon, df$Age, method = "bh", kw = FALSE)
     FDR = 0.05
     Reject Ho if p ≤ FDR/2 with stopping rule, where p = Pr(Z ≥ |z|)
 
-``` r
-end <- proc.time()
-runTime_dunn <- end - start
-```
-
 Significant p-values, after adjustment, are reported for the comparison
 between groups `Adult` and `Middle age`.
 
-# 6. Conclusions
+# 6. Benchmarking speed
+
+Using the `microbenchmark` package we can compare the raw speed of the
+methods.
 
 <details class="code-fold">
 <summary>Comparison of run times</summary>
 
 ``` r
-runTimes <- data.frame(
-    method = c(
-        "Bayesian estimation",
-        "ANOVA + t.test",
-        "ANOVA + HSD",
-        "Kruskal-Wallis + Dunn's"
-        ),
-    time_seconds = c(
-        runTime_brm["elapsed"],
-        runTime_anova["elapsed"] + runTime_pwt["elapsed"],
-        runTime_anova["elapsed"] + runTime_hsd["elapsed"],
-        runTime_kw["elapsed"] + runTime_dunn["elapsed"]
+.bayes_est <- function(df) {
+    fit <- brm(
+    formula = bf(
+        shannon ~ 0 + Age,
+        sigma ~ 0 + Age
+    ),
+    data = df,
+    family = student(),
+    #control = list(adapt_delta = 0.9), # If divergence issues
+    algorithm = "sampling",
+    iter = 4000,
+    seed = seed,
+    silent = 2,
+    refresh = 0
+    ) 
+    return(fit)
+}
+
+.anova <- function(df) {
+    fit <- aov(shannon ~ Age, data = df)
+    res_posthoc <- TukeyHSD(fit)
+    return(
+        list(
+            fit = fit,
+            post_hoc = res_posthoc
         )
+    )
+}
+
+runTimes <- microbenchmark(
+    "Bayesian estimation" = .bayes_est(df),
+    "ANOVA + HSD" = .anova(df),
+    times = 3
 )
 
-knitr::kable(runTimes, caption = "", format = "pipe")
+knitr::kable(
+    summary(runTimes, unit = "s")[, c("expr", "min", "median", "max")],
+    col.names = c("method", "min (s)", "median (s)", "max (s)"),
+    caption = "", format = "pipe"
+)
 ```
 
 </details>
 
-| method                  | time_seconds |
-|:------------------------|-------------:|
-| Bayesian estimation     |       30.685 |
-| ANOVA + t.test          |        0.002 |
-| ANOVA + HSD             |        0.004 |
-| Kruskal-Wallis + Dunn’s |        0.005 |
+| method              |    min (s) | median (s) |    max (s) |
+|:--------------------|-----------:|-----------:|-----------:|
+| Bayesian estimation | 24.9044280 | 26.0483354 | 28.3298222 |
+| ANOVA + HSD         |  0.0014084 |  0.0025222 |  0.0042592 |
 
 Although the methods are in aggreement that the significant outlier is
 the `Middle age` group. The classical methods are only able to provide a

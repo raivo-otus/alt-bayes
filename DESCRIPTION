@@ -20,9 +20,11 @@ Suggests:
     here,
     knitr,
     mia,
+    microbenchmark,
     patchwork,
     pkgload,
     rmarkdown,
+    rstatix,
     testthat
 Roxygen: list(markdown = TRUE)
 Config/compendium/size: medium

@@ -83,9 +83,11 @@ let
       here
       knitr
       mia
+      microbenchmark
       patchwork
       pkgload
       rmarkdown
+      rstatix
       testthat
       # compendium:rpkgs-end
       ;
