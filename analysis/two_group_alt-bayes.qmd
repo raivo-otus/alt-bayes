@@ -16,21 +16,25 @@ format-links: false
 
 This report demonstrates the use and interpretation of a probabilistic alternative
 to the two sample t-test. For a more expansive deep dive into the topic refer to
-Matti Vuorre's blog post [How to Compare Two Groups with Robust Bayesian Estimation in R](https://vuorre.com/posts/2017-01-02-how-to-compare-two-groups-with-robust-bayesian-estimation-using-r-stan-and-brms/).
-Much of which is adapted here to the context of microbiome research. 
+Matti Vuorre's blog post [How to Compare Two Groups with Robust Bayesian Estimation in R](https://vuorre.com/posts/2017-01-02-how-to-compare-two-groups-with-robust-bayesian-estimation-using-r-stan-and-brms/),
+much of which is adapted here to the context of microbiome research.
 
 A common task in microbiome research is to compare alpha diversity between
-two or more groups. Often done with the t-test
-and concluded as a binary "significant or non-significant" result, the more
-rich inference provided by the probabilistic comparison will become apparent.
+two or more groups. This is often done with the t-test and concluded as a
+binary "significant or non-significant" result. The probabilistic comparison
+gives a richer inference, as this report shows.
 Alpha diversity is a measure of the within sample diversity, and it is often computed
-as the number of observed species (richness), the Shannon index, or the Simpson index. 
-Here we demostrate comparisons of the Shannon index which takes into account abundance
-information, and is typically close to normally distributed.  
+as the number of observed species (richness), the Shannon index, or the Simpson index.
+Here we demonstrate comparisons of the Shannon index, which takes abundance
+information into account and is typically close to normally distributed.
+
+The comparison is done with `bayes_compare()` from `R/`, which fits the model,
+summarises the posterior and reports the results in a standard format (see
+`analysis/reporting.qmd`).
 
 # 1. Data preparation
 
-Here a dataset from the `mia` package is used to demonstrate the comparison and 
+Here a dataset from the `mia` package is used to demonstrate the comparison and
 interpretation differences between the two sample t-test (Welch t-test) and an
 alternative probabilistic approach with Bayesian estimation using the `brms` package.
 The Shannon index is computed with `mia::addAlpha()` in `data-raw/make_data.R`, which
@@ -40,16 +44,17 @@ writes the data frame loaded here.
 #| label: load-libraries
 #| code-summary: Load required libraries
 #| echo: true
-#| output: false 
+#| output: false
 
-library(dplyr)
-library(brms)
-library(bayesplot)
 library(rstatix)
 
-# Common seed for the model fits and for random draws in plots
+# Functions in R/
+pkgload::load_all(here::here(), quiet = TRUE)
+
+# Common seed for the model fit and for random draws in plots
 seed <- 1
 set.seed(seed)
+options(mc.cores = 4)
 ```
 
 ```{r}
@@ -57,108 +62,106 @@ set.seed(seed)
 #| code-summary: prepare example data
 
 df <- readRDS(here::here("data", "dataset.rds"))
+table(df$Diet)
 ```
 
 # 2. Bayesian estimation
 
 As Matti Vuorre (2017) points out, the t-test is only a linear model under the hood.
-Extending this idea, we can formulate a probabilistic model and use `brms` to estimate
-the parameters of interest. In this case the group means and variances.
-Using a Student's t-distribution and estimating $\nu$ allows for a more robust model
-that is less sensitive to outliers.
+Extending this idea, we can formulate a probabilistic model and estimate
+the parameters of interest: the group means and standard deviations.
+Using a Student's t-distribution and estimating its degrees of freedom $\nu$
+makes the model robust: it is less sensitive to outliers.
 
-$$y_{ik} \sim \mathcal{T}(\nu, \mu_k, \sigma_k)$$
+$$y_{i} \sim \mathcal{T}(\nu, \mu_{g[i]}, \sigma_{g[i]})$$
 
-$$ \mu_k = \beta_0 + \beta_k$$
+`bayes_compare()` standardises the Shannon index before fitting and puts weakly
+informative priors on that scale:
 
-$$ \log(\sigma_k) = \gamma_0 + \gamma_k$$
+$$\mu_g \sim \mathcal{N}(0, 2.5), \quad \log(\sigma_g) \sim \mathcal{N}(0, 1), \quad \nu \sim \Gamma(2, 0.1)$$
 
-`brms` models $\sigma$ on the log scale, so the `sigma` coefficients in the model
-summary need to be exponentiated to be read on the scale of the Shannon index.
+All results are reported back on the scale of the Shannon index.
 
 ```{r}
 #| label: bayesian-estimation
 #| code-summary: Perform Bayesian estimation
 
-# Fit Bayesian model (default priors)
-fit <- brm(
-    formula = bf(
-        shannon ~ Diet,
-        sigma ~ Diet
-    ),
-    data = df,
-    family = student,
-    iter = 4000,
-    chains = 4,
-    cores = 4,
-    seed = seed
-)
+res <- bayes_compare(df, outcome = "shannon", group = "Diet", seed = seed)
+res
 ```
 
-```{r}
-#| label: model-summary
-  
-summary(fit)
-```
-
-A straight forward interpretation of the model can be made from the 95% credible
-intervals (CIs). Here our baseline group is the Mixed diet. The intercept for 
-DietVeg shows the difference in the Shannon index compared to the Mixed diet. 
-
-The CI for the intercept of DietVeg indicates that the difference between the 
-two groups is likely to not be meaningful, as the CI includes 0. 
+The group table shows the posterior median of each group's mean and standard
+deviation, with 95% credible intervals (CrI). The contrast table shows the
+difference `Mixed - Veg`, its standardised size (Cohen's d), the probability that
+the Mixed diet group has the higher mean (`P(>0)`), and the probability that the
+difference is negligible (`P(ROPE)`): smaller than 0.1 standard deviations,
+which is half of what Cohen called a small effect.
 
 ## 2.1. Model diagnostics
 
+The last line of the printout checks convergence: all R-hat values are below
+1.01, effective sample sizes are above 400 and there were no divergent
+transitions. The posterior predictive check compares the observed distribution
+of the Shannon index in each group with data simulated from the fitted model.
+
 ```{r}
 #| label: model-diagnostics
-#| code-summary: Diagnostics plots 
-plot(fit)
-pp_check(fit, ndraws = 50)
+#| code-summary: Posterior predictive check
+#| fig-height: 3.5
+#| fig-width: 8
+plot(res, type = "ppc")
 ```
 
-The model summary shows non-pathogenic Rhat values, indicating that the chains have converged.
-Effective sample sizes are sufficiently high (> 1000) for each parameter.
-Chains are well mixed in the traceplots.
-The posterior predictive plot shows that the model is able to capture the observed data well enough.
-However, the two peaked nature of the data is not captured.
+The model captures the location and spread of each group well enough.
+It does not capture the two-peaked shape of the data, which a single
+Student-t distribution per group cannot. It also gives some probability to
+negative values, which the Shannon index cannot take. Neither matters much for
+comparing means, but a family bounded at zero would describe the data better.
 
 ## 2.2. Inference
 
-Inference can directly be made from the posterior draws. 
+Inference is made directly from the posterior.
 
 ```{r}
-draws <- as_draws_df(fit)
-post_mixed <- draws$b_Intercept
-post_veg <- draws$b_Intercept + draws$b_DietVeg
-
-# Probability of mixed > veg?
-p_mixed <- mean(post_mixed > post_veg)
-
-# Log2fc effect size?
-log2fc <- log2(post_mixed / post_veg)
-mean_log2fc <- mean(log2fc)
-ci_log2fc <- quantile(log2fc, probs = c(0.025, 0.975))
-
-cat("Prob(mixed > veg) = ", p_mixed)
-cat("\nMean fc: ", mean_log2fc)
-cat("\nCI: ", ci_log2fc[1], " - ", ci_log2fc[2])
+#| label: plot-groups
+#| code-summary: Posterior of the group means
+#| fig-height: 4
+#| fig-width: 7
+plot(res)
 ```
 
-Here we see a close to 50% probability that the mixed diet group has a higher mean
-shannon diversity then the vegetarian diet group. Also the 95% credible interval
-covers zero. Across diet, Shannon index does not seem to differ in this data.
+```{r}
+#| label: plot-contrast
+#| code-summary: Posterior of the difference
+#| fig-height: 2.5
+#| fig-width: 7
+plot(res, type = "contrasts")
+```
+
+```{r}
+#| label: report-text
+#| code-summary: Results in words
+writeLines(report_text(res))
+```
+
+The probability that the mixed diet group has the higher mean Shannon diversity
+is close to 50%, and the 95% credible interval of the difference spans values on
+both sides of zero. The data do not tell which group has the higher mean.
+
+Note what the posterior does *not* say either: the probability that the difference is
+negligible is low, because the credible interval also includes differences
+that would matter. "No evidence of a difference" is not evidence of no
+difference; with this sample size the data cannot rule out a moderate effect
+in either direction.
 
 # 3. Welch t-test
 
 Welch t-test frees the assumption of equal variances between the two groups.
 It retains the assumption of normality.
 
-In essence the t-test compares the means of two groups, and returns a p-value
-indicating the probability of observing the data if the null hypothesis is true.
-The p-value is computed as the probability of observing a t-statistic
-as extreme as the one computed from the data, under the null hypothesis.
-The null hypothesis states that there is no difference between the two groups.
+In essence the t-test compares the means of two groups, and returns a p-value:
+the probability of a t-statistic at least as extreme as the one computed from
+the data, if the null hypothesis of no difference between the groups were true.
 
 ```{r}
 #| label: welch-t-test
@@ -173,31 +176,72 @@ Also the 95% confidence interval covers zero.
 We fail to reject the null hypothesis, but cannot make probabilistic statements.
 
 ```{r}
+#| label: cohens-d
 d <- cohens_d(
     data = df,
     formula = shannon ~ Diet
 )
 
-cat("Cohen's D: ", d$effsize, "\n")
+cat("Cohen's d: ", d$effsize, "\n")
 ```
 
-In addition, the effect size is negligible.
+The effect size is negligible.
 
-# 4. Conclusions
+# 4. Side by side
 
-Using a probabilisitic framework comparing means give comperable results to the
-classical Welch t-test. However the inference is arguably more straight forward,
-and easier to grasp. Probabilistic statements are possible, and working with
-posterior draws is intuitive.
+```{r}
+#| label: side-by-side
+#| code-summary: Classical and Bayesian results side by side
+k <- res$contrasts
+est_ci <- function(est, lower, upper) sprintf("%.2f [%.2f, %.2f]", est, lower, upper)
+side <- data.frame(
+    Method = c("Welch t-test", "Bayesian estimation"),
+    `Mixed - Veg` = c(
+        est_ci(unname(diff(rev(tt_res$estimate))), tt_res$conf.int[1],
+               tt_res$conf.int[2]),
+        est_ci(k$estimate, k$lower, k$upper)
+    ),
+    Interval = c("95% confidence interval", "95% credible interval"),
+    Evidence = c(
+        sprintf("p = %.3f", tt_res$p.value),
+        sprintf("P(Mixed > Veg) = %.3f; P(negligible) = %.3f",
+                k$p_greater, k$p_in_rope)
+    ),
+    check.names = FALSE
+)
+knitr::kable(side, format = "pipe")
+```
 
-The benefit of the probabilistic approach to group comparisons will become more clear,
-as we move to multi-group comparisons. The same framework is expandable and 
-inference is similar. Unlike with classical tests, where careful consideration has to
-be made choice of test, post-hoc corrections, and their assumptions and interpretation. 
+Both methods estimate a difference close to zero with wide intervals. Under
+weak priors the two-sided p-value is close to $2(1 - pd)$, where $pd$ is the
+probability of direction: here $2(1 - `r sprintf("%.3f", k$pd)`) = `r sprintf("%.2f", 2 * (1 - k$pd))`$,
+against $p = `r sprintf("%.2f", tt_res$p.value)`$.
 
+# 5. Conclusions
+
+Using a probabilistic framework comparing means gives comparable results to the
+classical Welch t-test. However, the inference is arguably more straightforward
+and easier to grasp: the results are probabilities of statements about the
+groups, and the posterior also shows how large a difference the data still
+allow.
+
+The benefit of the probabilistic approach to group comparisons becomes clearer
+when we move to multi-group comparisons. The same framework is expandable and
+inference is similar. With classical tests, the choice of test, the post-hoc
+corrections, their assumptions and their interpretation all need careful
+consideration.
+
+A methods paragraph for this analysis, generated from the result:
+
+```{r}
+#| label: report-methods
+writeLines(strwrap(report_methods(res)))
+```
 
 # Bibliography
 
+- Kruschke, John K. 2013. "Bayesian Estimation Supersedes the t Test." *Journal of Experimental Psychology: General* 142 (2): 573–603.
+- Makowski, Dominique, Mattan S. Ben-Shachar, S. H. Annabel Chen, and Daniel Lüdecke. 2019. "Indices of Effect Existence and Significance in the Bayesian Framework." *Frontiers in Psychology* 10: 2767.
 - Vuorre, Matti. 2017. “How to Compare Two Groups with Robust Bayesian Estimation in R.” January 2, 2017. [https://vuorre.com/posts/2017-01-02-how-to-compare-two-groups-with-robust-bayesian-estimation-using-r-stan-and-brms/](https://vuorre.com/posts/2017-01-02-how-to-compare-two-groups-with-robust-bayesian-estimation-using-r-stan-and-brms/).
 
 # Session Info
@@ -206,8 +250,4 @@ be made choice of test, post-hoc corrections, and their assumptions and interpre
 #| label: session-info
 
 sessionInfo()
-``` 
-
-
-
-
+```

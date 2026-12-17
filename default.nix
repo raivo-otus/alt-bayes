@@ -73,22 +73,28 @@ let
   rpkgs = builtins.attrValues {
     inherit (pkgs.rPackages)
       # compendium:rpkgs-begin
-      SummarizedExperiment
-      TreeSummarizedExperiment
       bayesplot
+      bayestestR
       brms
-      dplyr
+      crew
       dunn_test
+      ggdist
       ggplot2
       here
       knitr
       mia
       microbenchmark
-      patchwork
       pkgload
+      posterior
       rmarkdown
+      rstan
       rstatix
+      scales
+      SummarizedExperiment
+      tarchetypes
+      targets
       testthat
+      TreeSummarizedExperiment
       # compendium:rpkgs-end
       ;
   };

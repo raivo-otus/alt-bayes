@@ -1,0 +1,357 @@
+---
+title: "Validation of bayes_compare() by simulation"
+author: "Rasmus Hindström"
+date: last-modified
+format:
+    gfm:
+        toc: true
+    html:
+        toc: true
+        embed-resources: true
+        html-math-method: mathml
+format-links: false
+---
+
+# 0. Summary
+
+`bayes_compare()` was checked on simulated data, in 15 scenarios of 200
+replicates each, against four classical methods. In short:
+
+- **Two groups, normal data: as well calibrated as the Welch t-test.** False
+  positives at the nominal 5% and 95% intervals that cover the truth 95% of
+  the time.
+- **Heavy tails, outliers and skew: more precise estimates.** The Student-t
+  model gives extreme values less weight, so its estimates are closer to the
+  truth than those of the classical methods, and its error rates stay at or
+  below 5%.
+- **Normal data: slightly less power than Welch's t-test.** The price of
+  robustness.
+- **No adjustment for multiple comparisons.** With five groups, one replicate
+  in five had at least one false positive, against about one in twenty for
+  Tukey, Games-Howell and Dunn.
+- **Too narrow intervals for a very small, very variable group.** Five
+  samples with three times the sd of a group of 30 gave more false positives
+  than Welch's test.
+- **"No meaningful difference" was never shown.** With up to 30 samples per
+  group, no truly null contrast reached P(ROPE) > 0.95 for the default ROPE
+  of |d| ≤ 0.1.
+
+The numbers, and what they mean for the next version, follow.
+
+# 1. Design
+
+The pipeline in `_targets.R` simulates data with known group means and
+compares the groups with `bayes_compare()` and with four classical methods:
+
+| Method | What it is | Adjusted for multiple comparisons |
+|---|---|---|
+| Bayesian | `bayes_compare()`: robust Student-t model with group-specific sds; a difference is declared when pd > 0.975 | No |
+| Welch | Welch t-test of each pair | No |
+| Tukey | ANOVA and Tukey's honest significant differences (equal variances) | Yes |
+| Games-Howell | Games-Howell test (unequal variances) | Yes |
+| Dunn | Kruskal-Wallis follow-up: Dunn's rank test, Benjamini-Hochberg adjustment | Yes |
+
+The classical methods declare a difference when p < 0.05. For the Bayesian
+model, pd > 0.975 is the same two-sided 5% level, since p ≈ 2(1 − pd).
+
+Each scenario sets the number of groups, their sizes and sds, the true
+difference and the shape of the data. All groups have mean 0 and sd 1, except
+that the first group may differ in size and sd and the last group may have its
+mean shifted. Errors are normal, heavy-tailed (t with 3 degrees of freedom),
+normal with 5% outliers, or right-skewed (lognormal), always scaled to mean 0
+and sd 1, so the true difference in means is known exactly.
+
+```{r}
+#| label: setup
+#| output: false
+library(ggplot2)
+pkgload::load_all(here::here(), quiet = TRUE)
+
+summary_tab <- targets::tar_read(sim_summary)
+
+label <- function(s) {
+    paste0(
+        s$k, " groups, n = ", ifelse(s$n1 == s$n, s$n, paste0(s$n1, " & ", s$n)),
+        ifelse(s$sd1 != 1, paste0(", sd ", s$sd1, ":1"), ""),
+        ifelse(s$shift != 0, paste0(", shift ", s$shift), ""),
+        ", ", s$dist
+    )
+}
+summary_tab$label <- label(summary_tab)
+# scenarios in the order of simulation_scenarios(), first at the top
+summary_tab$label <- factor(summary_tab$label,
+                            levels = rev(unique(summary_tab$label)))
+methods <- c("Bayesian", "Welch", "Games-Howell", "Tukey", "Dunn")
+summary_tab$method <- factor(summary_tab$method, levels = methods)
+method_colours <- c(Bayesian = "#0072B2", Welch = "#E69F00",
+                    `Games-Howell` = "#009E73", Tukey = "#CC79A7",
+                    Dunn = "#999999")
+reps <- max(summary_tab$reps)
+
+# One value of the summary, formatted, for the text
+val <- function(scenario, method, column) {
+    summary_tab[summary_tab$scenario == scenario &
+                    summary_tab$method == method, column]
+}
+pct <- function(scenario, method, column, accuracy = 0.1) {
+    scales::percent(val(scenario, method, column), accuracy = accuracy)
+}
+num <- function(scenario, method, column, digits = 2) {
+    sprintf(paste0("%.", digits, "f"), val(scenario, method, column))
+}
+```
+
+```{r}
+#| label: scenarios
+#| echo: false
+s <- simulation_scenarios()
+s$description <- label(s)
+knitr::kable(s[c("scenario", "description")], format = "pipe",
+             caption = "Scenarios. 'n = 5 & 30': the first group has 5 samples, the others 30. 'sd 3:1': the first group's sd is 3 times the others'. 'shift': true difference of the last group's mean, in sds.")
+```
+
+Each scenario was replicated `r reps` times. With `r reps` replicates the
+Monte Carlo standard error of a rate near 5% is about
+`r sprintf("%.1f", 100 * sqrt(0.05 * 0.95 / reps))` percentage points; error
+bars below are ±2 standard errors.
+
+# 2. False positives
+
+In scenarios with no true difference, a well-calibrated method declares a
+difference in 5% of the contrasts.
+
+```{r}
+#| label: fpr
+#| echo: false
+#| fig-height: 5.5
+#| fig-width: 9
+# every scenario with a truly null contrast, including the k = 3 ones with a
+# shift (only their last group differs)
+nul <- summary_tab[!is.na(summary_tab$fpr), ]
+ggplot(nul, aes(x = fpr, y = label, colour = method)) +
+    geom_vline(xintercept = 0.05, linetype = "dashed") +
+    geom_pointrange(aes(xmin = pmax(0, fpr - 2 * fpr_se),
+                        xmax = fpr + 2 * fpr_se),
+                    position = position_dodge(width = 0.7), size = 0.3) +
+    scale_colour_manual(values = method_colours) +
+    scale_x_continuous(labels = scales::percent) +
+    labs(x = "False-positive rate per contrast", y = NULL, colour = NULL,
+         title = "False positives in contrasts with no true difference",
+         subtitle = "Dashed: the nominal 5%") +
+    theme_minimal()
+```
+
+With two groups and normal data, the Bayesian model declared a difference in
+`r pct("null_k2_n10_normal", "Bayesian", "fpr")` of the null replicates with 10
+samples per group and `r pct("null_k2_n30_normal", "Bayesian", "fpr")` with
+30, as the Welch t-test did
+(`r pct("null_k2_n10_normal", "Welch", "fpr")` and
+`r pct("null_k2_n30_normal", "Welch", "fpr")`). With unequal sds, heavy tails or
+skew it stayed at or below 5%; with heavy tails it was conservative
+(`r pct("null_k2_n10_t3", "Bayesian", "fpr")`), as were the t-tests.
+
+The hard case is a small group with a large sd beside a large group with a
+small one (5 and 30 samples, sds 3 and 1). Tukey's test, which assumes equal
+variances, declared a difference in
+`r pct("null_k2_n5v30_sd3_normal", "Tukey", "fpr")` of the replicates and Dunn's
+test in `r pct("null_k2_n5v30_sd3_normal", "Dunn", "fpr")`: Dunn's test compares
+distributions, not means, so it responds to the difference in spread. The
+Bayesian model declared a difference in
+`r pct("null_k2_n5v30_sd3_normal", "Bayesian", "fpr")`, more than Welch's and
+Games-Howell's `r pct("null_k2_n5v30_sd3_normal", "Welch", "fpr")`. With
+`r reps` replicates the Monte Carlo error is about 2 percentage points, so the
+excess over 5% is real but modest. It comes from intervals that are too narrow
+(section 4).
+
+## 2.1. Many groups
+
+With more than two groups, the family-wise error rate is the share of
+replicates with at least one false positive among the truly null contrasts.
+
+```{r}
+#| label: fwer
+#| echo: false
+fw <- summary_tab[!is.na(summary_tab$fwer) & summary_tab$k > 2,
+                  c("label", "method", "fpr", "fwer")]
+fw <- fw[order(fw$label, decreasing = TRUE), ]
+fw$fpr <- scales::percent(fw$fpr, accuracy = 0.1)
+fw$fwer <- scales::percent(fw$fwer, accuracy = 0.1)
+knitr::kable(fw, format = "pipe", row.names = FALSE,
+             col.names = c("Scenario", "Method", "Per contrast", "Family-wise"))
+```
+
+Per contrast, the Bayesian model and the unadjusted Welch tests stay near 5%;
+the adjusted methods fall below it, because they spend the 5% on the whole
+family. Family-wise, the picture reverses: with five groups (ten contrasts) at
+least one false positive appeared in
+`r pct("null_k5_n10_normal", "Bayesian", "fwer")` of the Bayesian replicates and
+`r pct("null_k5_n10_normal", "Welch", "fwer")` of the Welch ones, against
+`r pct("null_k5_n10_normal", "Tukey", "fwer")` for Tukey's test.
+
+This is what the model promises: each posterior probability is correct for its
+own contrast, and nothing more. It is not what readers of a post-hoc table
+expect. Two remedies to evaluate in this pipeline: partial pooling of the group
+means, which shrinks noisy differences when there are many groups (Gelman, Hill
+and Yajima 2012), and a stricter pd threshold that grows with the number of
+contrasts.
+
+# 3. Power
+
+In scenarios with a true difference, power is the share of the truly
+different contrasts that a method declares different, in the right direction.
+
+```{r}
+#| label: power
+#| echo: false
+#| fig-height: 4.5
+#| fig-width: 9
+alt <- summary_tab[!is.na(summary_tab$power), ]
+ggplot(alt, aes(x = power, y = label, colour = method)) +
+    geom_pointrange(aes(xmin = pmax(0, power - 2 * power_se),
+                        xmax = pmin(1, power + 2 * power_se)),
+                    position = position_dodge(width = 0.7), size = 0.3) +
+    scale_colour_manual(values = method_colours) +
+    scale_x_continuous(labels = scales::percent, limits = c(0, 1)) +
+    labs(x = "Power", y = NULL, colour = NULL,
+         title = "Power to detect a true difference") +
+    theme_minimal()
+```
+
+With normal data the Bayesian model has slightly less power than the Welch
+t-test: `r pct("alt_k2_n10_shift1_normal", "Bayesian", "power")` against
+`r pct("alt_k2_n10_shift1_normal", "Welch", "power")` for a shift of one sd with
+10 samples per group. This is the cost of the Student-t likelihood, which
+expects outliers that normal data do not have. With skewed data the robust
+model gains power: `r pct("alt_k2_n10_shift1_skewed", "Bayesian", "power")`
+against `r pct("alt_k2_n10_shift1_skewed", "Welch", "power")`. With outliers
+the two are close. Dunn's rank test had the most power with skew and outliers,
+but it does not estimate a difference in means.
+
+With three groups, the Bayesian model detected
+`r pct("alt_k3_n10_shift1_normal", "Bayesian", "power")` of the true differences
+against `r pct("alt_k3_n10_shift1_normal", "Tukey", "power")` for Tukey's test.
+This is the other side of the missing multiplicity adjustment: more true
+differences found, and more false ones.
+
+# 4. Intervals and estimates
+
+A 95% interval should contain the true difference in 95% of the contrasts.
+Dunn's test gives no interval.
+
+```{r}
+#| label: coverage
+#| echo: false
+#| fig-height: 6
+#| fig-width: 9
+cov <- summary_tab[!is.na(summary_tab$coverage), ]
+ggplot(cov, aes(x = coverage, y = label, colour = method)) +
+    geom_vline(xintercept = 0.95, linetype = "dashed") +
+    geom_point(position = position_dodge(width = 0.7)) +
+    scale_colour_manual(values = method_colours) +
+    scale_x_continuous(labels = scales::percent) +
+    labs(x = "Coverage of the 95% interval", y = NULL, colour = NULL,
+         title = "How often the interval contains the true difference",
+         subtitle = "Dashed: the nominal 95%. Tukey and Games-Howell intervals are adjusted for multiple comparisons.") +
+    theme_minimal()
+```
+
+```{r}
+#| label: estimates
+#| echo: false
+est <- summary_tab[summary_tab$method %in% c("Bayesian", "Welch"),
+                   c("label", "method", "bias", "rmse", "width")]
+est <- est[order(est$label, decreasing = TRUE), ]
+knitr::kable(est, format = "pipe", digits = 3, row.names = FALSE,
+             col.names = c("Scenario", "Method", "Bias", "RMSE",
+                           "Mean interval width"))
+```
+
+The Bayesian 95% credible intervals contained the true difference about 95% of
+the time in most scenarios. They were too narrow in one: with a group of 5
+samples and three times the sd beside a group of 30, they covered the truth in
+`r pct("null_k2_n5v30_sd3_normal", "Bayesian", "coverage")` of the replicates,
+with a mean width of `r num("null_k2_n5v30_sd3_normal", "Bayesian", "width")`
+against `r num("null_k2_n5v30_sd3_normal", "Welch", "width")` for Welch's
+intervals. With so few samples the posterior of the small group's sd leans on
+the prior and on the degrees of freedom shared with the large group. A wider
+prior on the sds, or degrees of freedom per group, are the changes to try.
+
+The estimates showed no systematic bias: the largest, in the skewed null
+scenario, is shared by the classical estimates, so it lies in the simulated
+data rather than in the model. With heavy tails their error was
+clearly smaller than the classical ones (RMSE
+`r num("null_k2_n10_t3", "Bayesian", "rmse")` against
+`r num("null_k2_n10_t3", "Welch", "rmse")`), and so with skew
+(`r num("null_k2_n10_skewed", "Bayesian", "rmse")` against
+`r num("null_k2_n10_skewed", "Welch", "rmse")`) and outliers. One caveat: with
+skewed data the Student-t location lies between the mean and the mode. When
+the groups share their shape, as here, differences in location equal
+differences in means; when they do not, they need not.
+
+# 5. Negligible differences
+
+Only the Bayesian model can support "no meaningful difference": the share of
+truly null contrasts where the posterior probability of a negligible
+difference (|d| ≤ 0.1) exceeds 0.95.
+
+```{r}
+#| label: equivalence
+#| echo: false
+eq <- summary_tab[summary_tab$method == "Bayesian" & !is.na(summary_tab$equivalence),
+                  c("label", "equivalence", "converged", "seconds")]
+eq <- eq[order(eq$label, decreasing = TRUE), ]
+knitr::kable(eq, format = "pipe", digits = 3, row.names = FALSE,
+             col.names = c("Scenario", "P(ROPE) > 0.95", "Converged",
+                           "Seconds per fit"))
+```
+
+No truly null contrast reached P(ROPE) > 0.95, in any scenario. With 30 samples
+per group the 95% credible interval of Cohen's d is about one unit wide, five
+times the width of the ROPE [−0.1, 0.1]. Showing that a difference is below 0.1
+sd would take about 800 samples per group, when the true difference is zero. With the default ROPE, P(ROPE)
+is useful as a continuous measure (how much of the posterior lies among
+negligible differences), but not as a test of equivalence at the sample sizes
+of typical microbiome studies.
+
+Fits that failed a convergence check were rare: at most
+`r scales::percent(1 - min(summary_tab$converged, na.rm = TRUE), accuracy = 0.1)`
+of the replicates in a scenario, mostly with heavy-tailed or skewed data.
+A fit took about `r sprintf("%.1f", median(summary_tab$seconds[summary_tab$method == "Bayesian"]))`
+seconds with the four chains run one after another, against a few milliseconds
+for the classical tests.
+
+# 6. Conclusions
+
+For two groups, `bayes_compare()` is a sound replacement for the Welch t-test:
+equally well calibrated with normal data, more precise with the heavy tails,
+outliers and skew common in microbiome data, at a small cost in power with
+normal data. Before it is proposed more widely, four things need work:
+
+1. **Many groups.** Decide how the method should treat multiplicity: partial
+   pooling, a threshold that depends on the number of contrasts, or a clear
+   statement that probabilities are per contrast. Evaluate the options here.
+2. **Small, variable groups.** Find why the intervals are too narrow with 5
+   samples and a large sd (prior on the sds, shared degrees of freedom), and
+   rerun that scenario.
+3. **The default ROPE.** |d| ≤ 0.1 is out of reach at typical sample sizes;
+   revisit the default (for example |d| ≤ 0.2) or present P(ROPE) only as a
+   continuous quantity (see the open questions in `analysis/reporting.qmd`).
+4. **More scenarios.** Observed richness (counts), more groups, and more
+   replicates for the borderline cases.
+
+# Appendix: all results
+
+```{r}
+#| label: all-results
+#| echo: false
+cols <- c("scenario", "method", "reps", "fpr", "fwer", "power", "coverage",
+          "width", "bias", "rmse", "equivalence", "converged", "seconds")
+knitr::kable(summary_tab[cols], format = "pipe", digits = 3, row.names = FALSE)
+```
+
+# Session Info
+
+```{r}
+#| label: session-info
+sessionInfo()
+```

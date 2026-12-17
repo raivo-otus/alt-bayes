@@ -1,24 +1,31 @@
 # Probabilistic multi-group comparison of alpha diversity
 Rasmus Hindström
-2026-12-13
+2026-12-17
 
 - [0. Summary](#0-summary)
 - [1. Data preparation](#1-data-preparation)
 - [2. Model fitting](#2-model-fitting)
 - [3. Posterior plotting](#3-posterior-plotting)
-- [4. Quantify probabilities and effect
-  sizes](#4-quantify-probabilities-and-effect-sizes)
-- [5. Classical approachs to multi-group
-  testing](#5-classical-approachs-to-multi-group-testing)
+- [4. Probabilities and effect sizes](#4-probabilities-and-effect-sizes)
+- [5. Classical approaches to multi-group
+  testing](#5-classical-approaches-to-multi-group-testing)
   - [5.1. ANOVA](#51-anova)
   - [5.2. Kruskal-Wallis](#52-kruskal-wallis)
+  - [5.3. Side by side](#53-side-by-side)
 - [6. Benchmarking speed](#6-benchmarking-speed)
+- [7. Conclusions](#7-conclusions)
+- [Bibliography](#bibliography)
+- [Session Info](#session-info)
 
 # 0. Summary
 
-This report demonstrates the use and interpretation of a probabilisitc
+This report demonstrates the use and interpretation of a probabilistic
 alternative to multi-group comparisons of alpha diversity. Group means
-are estimated using a linear model fit with the `brms` package.
+are estimated with `bayes_compare()` from `R/`, which fits a robust
+Bayesian model with the `brms` package and reports every pairwise
+difference in a standard format (see `analysis/reporting.qmd`). The
+results are compared with ANOVA and Kruskal-Wallis and their post-hoc
+tests.
 
 # 1. Data preparation
 
@@ -27,13 +34,7 @@ index is computed with `mia::addAlpha()` in `data-raw/make_data.R`,
 which writes the data frame loaded here.
 
 ``` r
-library(dplyr)
-library(brms)
-library(bayesplot)
 library(dunn.test)
-library(ggplot2)
-library(patchwork)
-library(rstatix)
 library(microbenchmark)
 
 # Functions in R/
@@ -42,273 +43,158 @@ pkgload::load_all(here::here(), quiet = TRUE)
 # Common seed for the model fits and for random draws in plots
 seed <- 1
 set.seed(seed)
+options(mc.cores = 4)
 ```
 
 ``` r
 df <- readRDS(here::here("data", "dataset.rds"))
+table(df$Age)
 ```
+
+
+         Adult    Elderly Middle_age 
+            24         18         16 
 
 # 2. Model fitting
 
-The model is fit using the `brm` function from the `brms` package. The
-response variable is the Shannon index, and the grouping variable is the
-3 classes of `age`; `Adult`, `Middle_age`, and `Elderly`.
+The response variable is the Shannon index, and the grouping variable is
+the 3 classes of `Age`: `Adult`, `Middle_age` and `Elderly`.
 
-The model is parametrized to model the group means directly, with no
-intercept. Groups are allowed unequal variance, and means are modeled
-from a t distrubtion. The shape parameter $\nu$ is estimated from data.
+The model estimates the mean of each group directly, with no intercept.
+Groups are allowed unequal standard deviations, and the data are
+modelled with a Student-t distribution whose degrees of freedom $\nu$
+are estimated from the data, which makes the estimates robust to
+outliers:
 
-Model definition is as follows:
+$$y_{i} \sim \mathcal{T}(\nu, \mu_{g[i]}, \sigma_{g[i]})$$
 
-$$y_{ik} \sim \text{t}(\nu, \mu_{ik}, \sigma_k)$$
+`bayes_compare()` standardises the Shannon index before fitting and puts
+weakly informative priors on that scale:
 
-$$\mu_{ik} = \beta_k$$
+$$\mu_g \sim \mathcal{N}(0, 2.5), \quad \log(\sigma_g) \sim \mathcal{N}(0, 1), \quad \nu \sim \Gamma(2, 0.1)$$
 
-$$\log(\sigma_k) = \gamma_k$$
-
-`brms` models $\sigma$ on the log scale, so the `sigma` coefficients in
-the model summary need to be exponentiated to be read on the scale of
-the Shannon index.
-
-*Default priors used by `brm()`*
-
-$$\nu \sim \gamma(2, 0.1)$$
-
-$$\beta_k, \gamma_k \sim \mathrm{Uniform}$$
+All results are reported back on the scale of the Shannon index.
 
 ``` r
-# Model with no partial pooling 
-fit <- brm(
-    formula = bf(
-        shannon ~ 0 + Age,
-        sigma ~ 0 + Age
-    ),
-    data = df,
-    family = student(),
-    #control = list(adapt_delta = 0.9), # If divergence issues
-    algorithm = "sampling",
-    iter = 4000,
-    chains = 4,
-    cores = 4,
-    seed = seed
-)
+res <- bayes_compare(df, outcome = "shannon", group = "Age", seed = seed)
 ```
 
-     Family: student 
-      Links: mu = identity; sigma = log 
-    Formula: shannon ~ 0 + Age 
-             sigma ~ 0 + Age
-       Data: df (Number of observations: 58) 
-      Draws: 4 chains, each with iter = 4000; warmup = 2000; thin = 1;
-             total post-warmup draws = 8000
+    compiling the Stan model (once per R session)
 
-    Regression Coefficients:
-                        Estimate Est.Error l-95% CI u-95% CI Rhat Bulk_ESS Tail_ESS
-    AgeAdult                1.46      0.14     1.18     1.73 1.00    10739     5172
-    AgeElderly              1.31      0.24     0.84     1.77 1.00    10549     5222
-    AgeMiddle_age           0.89      0.14     0.62     1.15 1.00     9496     5607
-    sigma_AgeAdult         -0.45      0.17    -0.77    -0.11 1.00    10572     5864
-    sigma_AgeElderly       -0.11      0.19    -0.47     0.28 1.00    10090     5233
-    sigma_AgeMiddle_age    -0.71      0.20    -1.07    -0.30 1.00    11251     5966
+``` r
+res
+```
 
-    Further Distributional Parameters:
-       Estimate Est.Error l-95% CI u-95% CI Rhat Bulk_ESS Tail_ESS
-    nu    24.32     14.43     5.91    60.58 1.00    11061     5430
+    Bayesian group comparison: shannon by Age
+    Robust (Student-t) model with group-specific means and sds; 4 chains x 1000 draws
 
-    Draws were sampled using sampling(NUTS). For each parameter, Bulk_ESS
-    and Tail_ESS are effective sample size measures, and Rhat is the potential
-    scale reduction factor on split chains (at convergence, Rhat = 1).
+    Groups (posterior median [95% CrI])
+     group      n  mean              sd               
+     Adult      24 1.46 [1.18, 1.73] 0.64 [0.47, 0.89]
+     Elderly    18 1.31 [0.86, 1.78] 0.88 [0.64, 1.29]
+     Middle_age 16 0.89 [0.62, 1.16] 0.49 [0.35, 0.74]
 
-Interpreting the coefficients and 95% CI we can already make the
-observation that the groups appear to have rather different means.
+    Contrasts (posterior median [95% CrI])
+     contrast             difference         Cohen's d          P(>0) P(ROPE)
+     Adult - Elderly      0.14 [-0.39, 0.67] 0.18 [-0.49, 0.86] 0.703 0.204  
+     Adult - Middle_age   0.56 [0.17, 0.95]  0.97 [0.27, 1.67]  0.998 0.004  
+     Elderly - Middle_age 0.42 [-0.10, 0.96] 0.58 [-0.14, 1.30] 0.945 0.066  
 
-Further plotting is required to make conclusions on other pair wise
-comparisons.
+    P(>0): probability that the first mean of the contrast is greater.
+    P(ROPE): probability of a negligible difference, |d| <= 0.1.
+    Diagnostics: OK (max R-hat 1.003, min ESS 2774, 0 divergent transitions)
+
+The group table already shows that the `Middle_age` group has a lower
+mean Shannon index than the other two. The contrast table quantifies
+each pairwise difference: its estimate and 95% credible interval (CrI),
+its size in standard deviations (Cohen’s d), the probability that the
+first group of the contrast has the higher mean (`P(>0)`), and the
+probability that the difference is negligible, smaller than 0.1 standard
+deviations (`P(ROPE)`).
+
+The last line checks convergence: R-hat values below 1.01, effective
+sample sizes above 400 and no divergent transitions.
 
 # 3. Posterior plotting
 
-<details class="code-fold">
-<summary>Posterior plotting</summary>
-
 ``` r
-draws <- as_draws_df(fit)
-population <- c(draws$b_AgeAdult, draws$b_AgeMiddle_age, draws$b_AgeElderly)
-pop_mean <- mean(population)
-
-# sigma is modelled on the log scale, so exp() returns it to the Shannon scale
-plot_data <- data.frame(
-    pop_mean = pop_mean,
-    adult = draws$b_AgeAdult,
-    adult_sd = exp(draws$b_sigma_AgeAdult),
-    elderly = draws$b_AgeElderly,
-    elderly_sd = exp(draws$b_sigma_AgeElderly),
-    middle_age = draws$b_AgeMiddle_age,
-    middle_age_sd = exp(draws$b_sigma_AgeMiddle_age)
-)
-
-p1 <- ggplot(data = plot_data) +
-    geom_density(aes(x = adult), fill = "blue", alpha = 0.5, color = "blue") +
-    geom_density(aes(x = middle_age), fill = "orange", alpha = 0.6, color = "orange") +
-    geom_density(aes(x = elderly), fill = "purple", alpha = 0.7, color = "purple") +
-    geom_vline(xintercept = plot_data$pop_mean, linetype = "dashed", color = "red", linewidth = 1) +
-    labs(
-        title = "Posterior Distributions of Group means",
-        x = "Shannon index",
-        y = "Density"
-    ) +
-    annotate(
-        "text", x = 2, y = 2.5,
-        label = "Blue: Adult\nOrange: Middle age\nPurple: Elderly"
-    ) +
-    theme_minimal()
-
-p2 <- ggplot(data = plot_data) +
-    geom_boxplot(aes(y = adult, x = 1), fill = "blue", alpha = 0.7, color = "black") +
-    geom_boxplot(aes(y = middle_age, x = 2), fill = "orange", alpha = 0.7, color = "black") +
-    geom_boxplot(aes(y = elderly, x = 3), fill = "purple", alpha = 0.7, color = "black") +
-    geom_hline(yintercept = plot_data$pop_mean, linetype = "dashed", color = "red", linewidth = 1) +
-    scale_x_continuous(
-        breaks = c(1, 2, 3),
-        labels = c("Adult", "Middle Age", "Elderly")
-    ) +
-    labs(
-        title = "Boxplots of Group Means",
-        x = "Group",
-        y = "Shannon Index"
-    ) +
-    theme_minimal()
-
-p1 + p2
+plot(res)
 ```
 
-</details>
+![](multi_group_alt-bayes_files/figure-commonmark/plot-groups-1.png)
 
-![](multi_group_alt-bayes_files/figure-commonmark/plotting-post-1.png)
-
-From the plots we can infer groups are not similar. Particularly the
-Middle aged (Orange) group appears to have a lower Shannon index. The
-boxplots paint a clear picture of the higher overlap between the Adult
-and Edlerly group, while the Middle aged group differs. In both plots
-the red dashed line indicates the total population posterior mean.
-
-Using the posterior distributions, we can make statements about the
-differences between the groups. In this context the probability of
-observing a lower Shannon index is appropriate, akin to a classical
-p-value.
-
-# 4. Quantify probabilities and effect sizes
-
-<details class="code-fold">
-<summary>Probabilities and Standardized Effect Size</summary>
+Each half-eye shows the posterior of a group mean, with its median and
+66% and 95% credible intervals; the dots beside it are the samples. The
+`Adult` and `Elderly` means overlap a lot, while the `Middle_age` mean
+is lower.
 
 ``` r
-# calc_cohenD_post() and calc_logfc_post() are defined in R/effect_size.R
-
-# Calculate effect sizes
-logfc_adult_elderly <- calc_logfc_post(plot_data$adult, plot_data$elderly)
-logfc_adult_middleage <- calc_logfc_post(plot_data$adult, plot_data$middle_age)
-logfc_elderly_middleage <- calc_logfc_post(plot_data$elderly, plot_data$middle_age)
-
-cohenD_adult_elderly <- calc_cohenD_post(
-    plot_data$adult, 
-    plot_data$elderly, 
-    plot_data$adult_sd, 
-    plot_data$elderly_sd
-)
-cohenD_adult_middleage <- calc_cohenD_post(
-    plot_data$adult, 
-    plot_data$middle_age, 
-    plot_data$adult_sd, 
-    plot_data$middle_age_sd
-)
-cohenD_elderly_middleage <- calc_cohenD_post(
-    plot_data$elderly, 
-    plot_data$middle_age, 
-    plot_data$elderly_sd, 
-    plot_data$middle_age_sd
-)
-
-
-
-probabilities <- data.frame(
-    Comparison = c(
-        "Adult vs Elderly",
-        "Adult vs Middle age",
-        "Elderly vs Middle age"
-    ),
-    Prob_lesser = c(
-        prob_adult_elderly <- mean(plot_data$adult < plot_data$elderly),
-        prob_adult_middleage <- mean(plot_data$adult < plot_data$middle_age),
-        prob_elderly_middleage <- mean(plot_data$elderly < plot_data$middle_age)
-    ),
-    LogFC = c(
-        logfc_adult_elderly$logfc,
-        logfc_adult_middleage$logfc,
-        logfc_elderly_middleage$logfc
-    ),
-    LogFC_ci_lower = c(
-        logfc_adult_elderly$ci[1],
-        logfc_adult_middleage$ci[1],
-        logfc_elderly_middleage$ci[1]
-    ),
-    LogFC_ci_upper = c(
-        logfc_adult_elderly$ci[2],
-        logfc_adult_middleage$ci[2],
-        logfc_elderly_middleage$ci[2]
-    ),
-    cohens_d = c(
-        cohenD_adult_elderly$d,
-        cohenD_adult_middleage$d,
-        cohenD_elderly_middleage$d
-    ),
-    d_ci_lower = c(
-        cohenD_adult_elderly$ci[1],
-        cohenD_adult_middleage$ci[1],
-        cohenD_elderly_middleage$ci[1]
-    ),
-    d_ci_upper = c(
-        cohenD_adult_elderly$ci[2],
-        cohenD_adult_middleage$ci[2],
-        cohenD_elderly_middleage$ci[2]
-    )
-)
-
-knitr::kable(probabilities, caption = "", format = "pipe")
+plot(res, type = "contrasts")
 ```
 
-</details>
+![](multi_group_alt-bayes_files/figure-commonmark/plot-contrasts-1.png)
 
-| Comparison | Prob_lesser | LogFC | LogFC_ci_lower | LogFC_ci_upper | cohens_d | d_ci_lower | d_ci_upper |
-|:---|---:|---:|---:|---:|---:|---:|---:|
-| Adult vs Elderly | 0.291500 | 0.1700366 | -0.3844344 | 0.8322867 | 0.1861005 | -0.4968767 | 0.8546424 |
-| Adult vs Middle age | 0.003375 | 0.7201053 | 0.2247233 | 1.2923639 | 0.9835912 | 0.3032934 | 1.6911128 |
-| Elderly vs Middle age | 0.059500 | 0.5500687 | -0.1769611 | 1.2317583 | 0.5798044 | -0.1599422 | 1.3225349 |
+This plot takes the place of the significance brackets of a post-hoc
+test: each row is the posterior of one difference, with zero dashed and
+the region of negligible differences shaded.
 
-Notice, that these are not classical p-values, but posterior
-probabilities. The probabilities of observing a lower shannon index in
-the first group of each comparison are reported. They have been
-calculated from the full posterior distribution.
+``` r
+plot(res, type = "ppc")
+```
 
-Effect size’s are reported as Log Fold Change (LogFC) and standardized
-effect size (Cohen’s d) with 95% CI’s.
+![](multi_group_alt-bayes_files/figure-commonmark/plot-ppc-1.png)
 
-Combining the probabilities and effect sizes, we can conclude that the
-`Middle age` group has a lower Shannon index compared to the `Adult`
-group. With high probability (0.99) of observing a higher Shannon index
-in the `Adult` group and a higher then 95% chance of observing an
-positive effect size.
+Data simulated from the fitted model resemble the observed data in each
+group, although the model does not reproduce the two peaks of the
+`Adult` and `Middle_age` groups and gives some probability to negative
+values, which the Shannon index cannot take.
 
-The `Elderly` group has a similar pattern, with a high probabilty of
-observing a higher Shannon index than the `Middle age` group, but effect
-size 95% CI’s overlap zero. This indicates that the difference is not as
-pronounced as with the `Adult` group.
+# 4. Probabilities and effect sizes
 
-Comparing the `Adult` and `Elderly` groups, the probability of observing
-a higher Shannon index in the `Adult` group is greater then 50%, but the
-effect size is small, with a 95% CI that overlaps zero. This indicates
-that the difference is not likely to be meaningful.
+``` r
+knitr::kable(report_table(res), format = "pipe")
+```
 
-# 5. Classical approachs to multi-group testing
+| Contrast | Difference \[95% CrI\] | Cohen’s d | P(\>0) | P(ROPE) |
+|:---|:---|:---|:---|:---|
+| Adult - Elderly | 0.14 \[-0.39, 0.67\] | 0.18 \[-0.49, 0.86\] | 0.703 | 0.204 |
+| Adult - Middle_age | 0.56 \[0.17, 0.95\] | 0.97 \[0.27, 1.67\] | 0.998 | 0.004 |
+| Elderly - Middle_age | 0.42 \[-0.10, 0.96\] | 0.58 \[-0.14, 1.30\] | 0.945 | 0.066 |
+
+``` r
+k <- res$contrasts
+writeLines(report_text(res))
+```
+
+    Mean shannon was 0.14 higher in Adult than in Elderly (95% CrI of Adult - Elderly: -0.39 to 0.67; Cohen's d = 0.18 [-0.49, 0.86]). P(Adult > Elderly) = 0.703; P(negligible, |d| <= 0.1) = 0.204.
+    Mean shannon was 0.56 higher in Adult than in Middle_age (95% CrI of Adult - Middle_age: 0.17 to 0.95; Cohen's d = 0.97 [0.27, 1.67]). P(Adult > Middle_age) = 0.998; P(negligible, |d| <= 0.1) = 0.004.
+    Mean shannon was 0.42 higher in Elderly than in Middle_age (95% CrI of Elderly - Middle_age: -0.10 to 0.96; Cohen's d = 0.58 [-0.14, 1.30]). P(Elderly > Middle_age) = 0.945; P(negligible, |d| <= 0.1) = 0.066.
+
+These are not classical p-values but posterior probabilities of
+statements about the group means, computed from the full posterior
+distribution.
+
+Combining the probabilities and effect sizes:
+
+- `Adult` vs `Middle_age`: the `Adult` mean is higher with probability
+  0.998, and the whole 95% CrI of Cohen’s d is above zero. The
+  difference is not negligible (P(ROPE) = 0.004).
+- `Elderly` vs `Middle_age`: the `Elderly` mean is higher with
+  probability 0.945, but the 95% CrI of the difference still includes
+  zero. The evidence for a difference is weaker than for `Adult` vs
+  `Middle_age`, because the `Elderly` group is the most variable and its
+  mean the least certain.
+- `Adult` vs `Elderly`: the probability that the `Adult` mean is higher
+  is 0.703, close to a coin flip, and the CrI spans both directions. The
+  data can rule out neither a negligible nor a moderate difference.
+
+The model makes no adjustment for multiple comparisons: each probability
+is read on its own, as with unadjusted pairwise tests. The validation
+study (`analysis/validation.qmd`) shows what this costs: with three
+groups and no true differences, about one replicate in ten had at least
+one contrast with pd \> 0.975; with five groups, one in five.
+
+# 5. Classical approaches to multi-group testing
 
 ## 5.1. ANOVA
 
@@ -327,11 +213,11 @@ summary(res_anova)
     ---
     Signif. codes:  0 '***' 0.001 '**' 0.01 '*' 0.05 '.' 0.1 ' ' 1
 
-Our result inidcates that Age is a significant predictor on explaining
-differences in the Shannon index. After observing a significant result,
-it is typical to further inspect the data with a pairwise t-test.
-Another option is Tukey’s Honest Significant Difference (HSD). Both of
-which require adjusting p-values due to being post-hoc tests.
+Our result indicates that Age is a significant predictor of differences
+in the Shannon index. After a significant result it is typical to
+further inspect the data with a pairwise t-test, or with Tukey’s Honest
+Significant Difference (HSD). Both of these require adjusting p-values
+because they are post-hoc tests.
 
 ``` r
 # Pairwise t-test
@@ -351,7 +237,8 @@ pairwise.t.test(df$shannon, df$Age, p.adjust = "fdr")
 
 ``` r
 # HSD
-TukeyHSD(aov(shannon ~ Age, data = df))
+res_hsd <- TukeyHSD(res_anova)
+res_hsd
 ```
 
       Tukey multiple comparisons of means
@@ -366,17 +253,16 @@ TukeyHSD(aov(shannon ~ Age, data = df))
     Middle_age-Elderly -0.4213623 -1.0060281  0.16330359 0.2011258
 
 Both post-hoc tests point to the significant difference between the
-groups `Adult` and `Middle age`. In the pairwise t-test the difference
-between groups `Middle age` and `Elderly` approaches the significance
-boundry (p \< 0.05).
+groups `Adult` and `Middle_age`. In the pairwise t-test the difference
+between groups `Middle_age` and `Elderly` approaches the significance
+boundary (p \< 0.05).
 
 ## 5.2. Kruskal-Wallis
 
-Another option to ANOVA is the Kruskal-Wallis test. Kruskal-Wallis
-relaxes the assumption of normality. However, It also needs to be paired
-with a post-hoc test to infer paired differences after global
-significance has been tested. Kruskal-Wallis is typically paired with
-Dunn’s post-hoc test.
+Another option to ANOVA is the Kruskal-Wallis test, which relaxes the
+assumption of normality. It also needs to be paired with a post-hoc test
+to infer pairwise differences after global significance has been tested.
+Kruskal-Wallis is typically paired with Dunn’s post-hoc test.
 
 ``` r
 kruskal.test(shannon ~ Age, df)
@@ -388,7 +274,7 @@ kruskal.test(shannon ~ Age, df)
     data:  shannon by Age
     Kruskal-Wallis chi-squared = 7.7239, df = 2, p-value = 0.02103
 
-We get a p-value \< 0.05, so there are ‘significant’ differences within
+We get a p-value \< 0.05, so there are ‘significant’ differences between
 the groups.
 
 ``` r
@@ -411,73 +297,185 @@ dunn.test(df$shannon, df$Age, method = "bh", kw = FALSE)
     Reject Ho if p ≤ FDR/2 with stopping rule, where p = Pr(Z ≥ |z|)
 
 Significant p-values, after adjustment, are reported for the comparison
-between groups `Adult` and `Middle age`.
+between groups `Adult` and `Middle_age`.
+
+## 5.3. Side by side
+
+``` r
+hsd <- res_hsd$Age
+est_ci <- function(est, lower, upper) sprintf("%.2f [%.2f, %.2f]", est, lower, upper)
+side <- do.call(rbind, lapply(seq_len(nrow(k)), function(i) {
+    # Tukey reports later level minus earlier level; flip it to match
+    h <- hsd[paste0(k$group2[i], "-", k$group1[i]), ]
+    data.frame(
+        Contrast = k$contrast[i],
+        `Tukey HSD [95% CI]` = est_ci(-h[["diff"]], -h[["upr"]], -h[["lwr"]]),
+        `Adjusted p` = sprintf("%.3f", h[["p adj"]]),
+        `Bayesian [95% CrI]` = est_ci(k$estimate[i], k$lower[i], k$upper[i]),
+        `P(>0)` = sprintf("%.3f", k$p_greater[i]),
+        `P(ROPE)` = sprintf("%.3f", k$p_in_rope[i]),
+        check.names = FALSE
+    )
+}))
+knitr::kable(side, format = "pipe")
+```
+
+| Contrast | Tukey HSD \[95% CI\] | Adjusted p | Bayesian \[95% CrI\] | P(\>0) | P(ROPE) |
+|:---|:---|:---|:---|:---|:---|
+| Adult - Elderly | 0.15 \[-0.38, 0.68\] | 0.781 | 0.14 \[-0.39, 0.67\] | 0.703 | 0.204 |
+| Adult - Middle_age | 0.57 \[0.02, 1.12\] | 0.041 | 0.56 \[0.17, 0.95\] | 0.998 | 0.004 |
+| Elderly - Middle_age | 0.42 \[-0.16, 1.01\] | 0.201 | 0.42 \[-0.10, 0.96\] | 0.945 | 0.066 |
+
+The estimates agree closely. Tukey’s intervals are adjusted for the
+three comparisons and assume equal variances; the Bayesian intervals are
+not adjusted, but allow each group its own variance.
 
 # 6. Benchmarking speed
 
-Using the `microbenchmark` package we can compare the raw speed of the
-methods.
+Fitting a Bayesian model requires compiling the model to C++ and running
+the MCMC sampler. `bayes_compare()` compiles the model only once per R
+session and reuses it for every later comparison, of any dataset and any
+number of groups.
 
 <details class="code-fold">
 <summary>Comparison of run times</summary>
 
 ``` r
-.bayes_est <- function(df) {
-    fit <- brm(
-    formula = bf(
-        shannon ~ 0 + Age,
-        sigma ~ 0 + Age
-    ),
-    data = df,
-    family = student(),
-    #control = list(adapt_delta = 0.9), # If divergence issues
-    algorithm = "sampling",
-    iter = 4000,
-    seed = seed,
-    silent = 2,
-    refresh = 0
-    ) 
-    return(fit)
-}
-
-.anova <- function(df) {
-    fit <- aov(shannon ~ Age, data = df)
-    res_posthoc <- TukeyHSD(fit)
-    return(
-        list(
-            fit = fit,
-            post_hoc = res_posthoc
-        )
-    )
-}
+# The first call of a session compiles the model
+clear_model_cache()
+first_call <- system.time(
+    bayes_compare(df, outcome = "shannon", group = "Age", seed = seed)
+)[["elapsed"]]
 
 runTimes <- microbenchmark(
-    "Bayesian estimation" = .bayes_est(df),
-    "ANOVA + HSD" = .anova(df),
-    times = 3
+    "Bayesian estimation, model compiled" =
+        bayes_compare(df, outcome = "shannon", group = "Age", seed = seed),
+    "ANOVA + HSD" = TukeyHSD(aov(shannon ~ Age, data = df)),
+    times = 5
+)
+times <- summary(runTimes, unit = "s")[, c("expr", "min", "median", "max")]
+times <- rbind(
+    data.frame(expr = "Bayesian estimation, first call (compiles)",
+               min = first_call, median = first_call, max = first_call),
+    times
 )
 
 knitr::kable(
-    summary(runTimes, unit = "s")[, c("expr", "min", "median", "max")],
+    times,
     col.names = c("method", "min (s)", "median (s)", "max (s)"),
-    caption = "", format = "pipe"
+    digits = 3, caption = "", format = "pipe"
 )
 ```
 
 </details>
 
-| method              |    min (s) | median (s) |    max (s) |
-|:--------------------|-----------:|-----------:|-----------:|
-| Bayesian estimation | 24.9044280 | 26.0483354 | 28.3298222 |
-| ANOVA + HSD         |  0.0014084 |  0.0025222 |  0.0042592 |
+| method                                     | min (s) | median (s) | max (s) |
+|:-------------------------------------------|--------:|-----------:|--------:|
+| Bayesian estimation, first call (compiles) |  59.871 |     59.871 |  59.871 |
+| Bayesian estimation, model compiled        |   0.834 |      0.836 |   0.972 |
+| ANOVA + HSD                                |   0.003 |      0.003 |   0.004 |
 
-Although the methods are in aggreement that the significant outlier is
-the `Middle age` group. The classical methods are only able to provide a
-binary (yes/no) inference, in contrast to the much richer and intuitive
-information provided by the probabilistic method.
+Once the model is compiled, a comparison takes about a second: slower
+than ANOVA, but fast enough for routine use.
 
-The main drawback of the probabilistic approach is the computational
-cost. Fitting a Bayesian model, with brms, requires compiling the model
-code and running the MCMC sampler. However this margin may shrink when
-datasets grow larger, as probabilistic model fitting scales well larger
-data.
+# 7. Conclusions
+
+The methods agree that the outlier is the `Middle_age` group. The
+classical methods give a binary (yes/no) answer for each comparison,
+after choosing a test, a post-hoc test and a correction. The
+probabilistic method gives, from one model, the size of each difference
+with its uncertainty, the probability of its direction, and the
+probability that it is negligible.
+
+A methods paragraph for this analysis, generated from the result:
+
+``` r
+writeLines(strwrap(report_methods(res)))
+```
+
+    Differences in shannon between Age groups were estimated with a
+    Bayesian model in which shannon followed a Student-t distribution with
+    a separate mean and standard deviation for each group and a shared
+    degrees-of-freedom parameter, which makes the estimates robust to
+    outliers (Kruschke 2013). The outcome was standardised before fitting;
+    the priors, on that scale, were normal(0, 2.5) on the group means,
+    normal(0, 1) on the log standard deviations and gamma(2, 0.1) on the
+    degrees of freedom. The model was fitted with brms 2.23.0 (Bürkner
+    2017) and rstan 2.32.7, with 4 chains of 2000 iterations (1000 warmup),
+    giving 4000 posterior draws. All R-hat values were below 1.01, bulk and
+    tail effective sample sizes were at least 2774 and there were no
+    divergent transitions. Every pair of groups was compared. We report
+    posterior medians with 95% equal-tailed credible intervals and the
+    posterior probability of the direction of each difference, and the
+    probability that the difference lies within a region of practical
+    equivalence of |d| <= 0.1 (Makowski et al. 2019). Cohen's d was
+    computed for each posterior draw as the difference in means divided by
+    the root mean square of the two group standard deviations.
+
+# Bibliography
+
+- Kruschke, John K. 2013. “Bayesian Estimation Supersedes the t Test.”
+  *Journal of Experimental Psychology: General* 142 (2): 573–603.
+- Makowski, Dominique, Mattan S. Ben-Shachar, S. H. Annabel Chen, and
+  Daniel Lüdecke. 2019. “Indices of Effect Existence and Significance in
+  the Bayesian Framework.” *Frontiers in Psychology* 10: 2767.
+
+# Session Info
+
+``` r
+sessionInfo()
+```
+
+    R version 4.5.3 (2026-03-11)
+    Platform: x86_64-pc-linux-gnu
+    Running under: NixOS 27.05 (Axolotl)
+
+    Matrix products: default
+    BLAS/LAPACK: /nix/store/6byl9qh67fyhmvvikpr829r2vnc7sv4j-blas-3/lib/libblas.so.3;  LAPACK version 3.12.0
+
+    locale:
+     [1] LC_CTYPE=en_US.UTF-8       LC_NUMERIC=C              
+     [3] LC_TIME=en_US.UTF-8        LC_COLLATE=en_US.UTF-8    
+     [5] LC_MONETARY=en_US.UTF-8    LC_MESSAGES=en_US.UTF-8   
+     [7] LC_PAPER=en_US.UTF-8       LC_NAME=C                 
+     [9] LC_ADDRESS=C               LC_TELEPHONE=C            
+    [11] LC_MEASUREMENT=en_US.UTF-8 LC_IDENTIFICATION=C       
+
+    time zone: Europe/Helsinki
+    tzcode source: system (glibc)
+
+    attached base packages:
+    [1] stats     graphics  grDevices utils     datasets  methods   base     
+
+    other attached packages:
+    [1] altbayes_0.0.0.9000  testthat_3.3.2       microbenchmark_1.5.0
+    [4] dunn.test_1.3.7     
+
+    loaded via a namespace (and not attached):
+     [1] gtable_0.3.6          tensorA_0.36.2.1      xfun_0.56            
+     [4] ggplot2_4.0.2         QuickJSR_1.9.0        processx_3.8.6       
+     [7] inline_0.3.21         lattice_0.22-9        callr_3.7.6          
+    [10] quadprog_1.5-8        ps_1.9.1              vctrs_0.7.1          
+    [13] tools_4.5.3           generics_0.1.4        stats4_4.5.3         
+    [16] parallel_4.5.3        tibble_3.3.1          pkgconfig_2.0.3      
+    [19] brms_2.23.0           Matrix_1.7-4          checkmate_2.3.4      
+    [22] RColorBrewer_1.1-3    S7_0.2.1              desc_1.4.3           
+    [25] distributional_0.6.0  RcppParallel_5.1.11-2 lifecycle_1.0.5      
+    [28] compiler_4.5.3        farver_2.1.2          stringr_1.6.0        
+    [31] brio_1.1.5            Brobdingnag_1.2-9     codetools_0.2-20     
+    [34] htmltools_0.5.9       bayesplot_1.15.0      yaml_2.3.12          
+    [37] pillar_1.11.1         StanHeaders_2.32.10   bridgesampling_1.2-1 
+    [40] abind_1.4-8           nlme_3.1-168          posterior_1.6.1      
+    [43] rstan_2.32.7          tidyselect_1.2.1      digest_0.6.39        
+    [46] mvtnorm_1.3-6         stringi_1.8.7         reshape2_1.4.5       
+    [49] dplyr_1.2.0           labeling_0.4.3        rprojroot_2.1.1      
+    [52] fastmap_1.2.0         grid_4.5.3            here_1.0.2           
+    [55] cli_3.6.5             magrittr_2.0.4        loo_2.9.0            
+    [58] pkgbuild_1.4.8        withr_3.0.2           scales_1.4.0         
+    [61] backports_1.5.0       estimability_1.5.1    rmarkdown_2.30       
+    [64] matrixStats_1.5.0     emmeans_2.0.2         otel_0.2.0           
+    [67] gridExtra_2.3         coda_0.19-4.1         evaluate_1.0.5       
+    [70] knitr_1.51            ggdist_3.3.3          rstantools_2.6.0     
+    [73] rlang_1.1.7           Rcpp_1.1.1            glue_1.8.0           
+    [76] pkgload_1.5.0         jsonlite_2.0.0        plyr_1.8.9           
+    [79] R6_2.6.1             
