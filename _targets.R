@@ -3,14 +3,15 @@
 #   Rscript -e 'targets::tar_make()'
 #
 # It simulates data with known group means in each scenario of
-# simulation_scenarios(), compares the groups with bayes_compare() and with
+# simulation_scenarios(), compares the groups with bayes_compare() (without
+# pooling and, with 3 or more groups, with partial pooling) and with
 # classical tests, and summarises false-positive rates, power and interval
 # coverage. analysis/validation.qmd reads the results with
 # targets::tar_read(). The study needs no data from data/.
 #
-# Each worker compiles the Stan model once (about a minute and 1-2 GB of
-# memory), then fits in about a second. On a machine with little memory, set
-# COMPENDIUM_WORKERS to fewer workers.
+# Each worker compiles the two Stan models once each (about a minute and 1-2
+# GB of memory per model), then fits in about a second. On a machine with
+# little memory, set COMPENDIUM_WORKERS to fewer workers.
 #
 # Targets are named for what they hold, each returns one object, and the work
 # itself lives in documented, tested functions in R/.
@@ -52,7 +53,7 @@ list(
   # Combined, one row per replicate, method and pair of groups.
   tar_map_rep(
     sim_results,
-    command = simulate_replicate(k, n, n1, sd1, shift, dist),
+    command = simulate_replicate(k, n, n1, sd1, shift, dist, pattern),
     values = simulation_scenarios(),
     names = scenario,
     batches = batches,

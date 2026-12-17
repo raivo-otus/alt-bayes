@@ -41,16 +41,16 @@ the result of `bayes_compare()`.
 
 | Item | Where | Function |
 |---|---|---|
-| Methods paragraph: model, priors, software, sampler, convergence checks | Methods | `report_methods(res)` |
+| Methods paragraph: model (with or without partial pooling), priors, software, sampler, convergence checks, and the between-group sd when the means are pooled | Methods | `report_methods(res)` |
 | Group table: mean and sd of each group, with credible intervals | Results or supplement | `report_table(res, "groups")` |
 | Contrast table: differences, Cohen's d, P(>0), P(ROPE) | Results | `report_table(res)` |
 | Results in words, one sentence per contrast | Results | `report_text(res)` |
 | Figures: group means and contrasts; predictive check in the supplement | Results, supplement | `plot(res)`, `plot(res, type = "contrasts")`, `plot(res, type = "ppc")` |
 
-If the diagnostics line of `print(res)` does not say OK, fix the fit
-(more iterations, or `control = list(adapt_delta = 0.99)`) before reporting
-anything. `report_methods()` states failed checks in the text, so they cannot
-go unreported by accident.
+If the diagnostics line of `print(res)` does not say OK, fix the fit (more
+iterations, or a higher `adapt_delta` in `control`; the pooled model already
+uses 0.999) before reporting anything. `report_methods()` states failed checks
+in the text, so they cannot go unreported by accident.
 
 # 2. Defaults, and why
 
@@ -59,6 +59,7 @@ go unreported by accident.
 | Point estimate | Posterior median | Robust to skewed posteriors, and consistent under transformation (the median of d is d at the median). |
 | Interval | 95% equal-tailed credible interval (`ci = 0.95`) | The width readers know from confidence intervals. Unlike the highest-density interval, it is unchanged by transformation and stable with a few thousand draws. |
 | Direction | P(A > B), and pd = max(P(A > B), P(A < B)) | A direct answer to "which group has the higher mean?". |
+| Many groups | Partial pooling of the group means with 3 or more groups (`pooling = "auto"`) | The group means are modelled as draws from a common distribution whose sd (tau) is estimated, so they shrink toward each other when the data tell them apart only weakly. This is the Bayesian counterpart of a correction for multiple comparisons (Gelman, Hill and Yajima 2012): no threshold changes with the number of contrasts, the estimates themselves become more cautious. The sds are not pooled. With 2 groups tau would rest on one difference, so `auto` does not pool. |
 | Negligible differences | ROPE: \|d\| ≤ 0.1 (`rope = 0.1`, `rope.scale = "d"`) | Half of what Cohen called a small effect (Kruschke 2018). In units of d it applies to any index; give a ROPE in the units of the index (`rope.scale = "raw"`) when the field agrees on a smallest relevant difference. |
 | Effect sizes | Difference in means and Cohen's d | The difference is in the units of the index; d makes indices comparable. d pools the two group sds as their root mean square, as the groups may differ in spread. The log2 fold change is off by default (`effects = "log2fc"` turns it on): the Shannon index is already a logarithm, so a ratio of its means is hard to interpret. |
 | Priors | Weakly informative, on the standardised outcome | Proper priors that need no tuning per index or dataset and keep the compiled model the same for every call. Their influence on the results is checked in the validation study. |
@@ -69,18 +70,18 @@ go unreported by accident.
 |---|---|---|
 | Estimate of the difference | Posterior median of the difference | Close under weak priors. |
 | 95% confidence interval | 95% credible interval | The CrI contains the difference with 95% probability, given the model and the data. |
-| Two-sided p-value | pd | Under weak priors, p ≈ 2(1 − pd) (Makowski et al. 2019). |
+| Two-sided p-value | pd | Without pooling and under weak priors, p ≈ 2(1 − pd) of an unadjusted test (Makowski et al. 2019). |
 | "Not significant" | P(ROPE) | A high P(ROPE) supports "no meaningful difference". A non-significant p-value cannot: it may only mean too few samples. |
-| Post-hoc correction for many tests | None | Each probability is read on its own. With many groups this finds more true differences and more false ones than adjusted tests (see `analysis/validation.qmd`). |
+| Post-hoc correction for many tests | Partial pooling of the group means | Not a correction of the probabilities but a model that shrinks noisy differences; each probability is then read on its own (see `analysis/validation.qmd` for how it compares with adjusted tests). |
 
 # 4. Wording
 
 Write about the group *means*, with the probability attached:
 
 - Do: "The posterior probability that the mean Shannon index is higher in Adult
-  than in Middle_age is 0.998."
-- Do: "The difference in mean Shannon index (Adult − Middle_age) was 0.56 (95%
-  CrI 0.17 to 0.95)."
+  than in Middle_age is 0.985."
+- Do: "The difference in mean Shannon index (Adult − Middle_age) was 0.45 (95%
+  CrI 0.03 to 0.88)."
 - Do not write "the probability of observing a higher Shannon index in
   Adult". That is a statement about a new sample, not about the mean, and the
   probability is much lower.
@@ -139,7 +140,7 @@ knitr::kable(report_table(res), format = "pipe",
 #| echo: false
 #| fig-height: 4.5
 #| fig-width: 8
-#| fig-cap: "Posterior of the mean Shannon index of each age group (median, 66% and 95% credible intervals), beside the samples."
+#| fig-cap: "Posterior of the partially pooled mean Shannon index of each age group (median, 66% and 95% credible intervals), beside the sample mean (diamond) and the samples."
 plot(res)
 ```
 
@@ -166,17 +167,21 @@ To settle before the format is proposed for wider use:
    (for example pd > 0.975 and P(ROPE) < 0.05), or only report the
    probabilities? A rule makes results easy to summarise, but brings back the
    dichotomy of significance testing.
-3. **Many groups.** Without adjustment, the chance of a confident but wrong
-   conclusion grows with the number of comparisons: in the validation study,
-   with five groups, 20% of the replicates had at least one false positive
-   (pd > 0.975), against about 5% for Tukey's test. Partial pooling of the
-   group means is the candidate remedy.
+3. **Many groups.** Partly settled: the group means are partially pooled by
+   default with 3 or more groups. In the validation study this kept the share
+   of replicates with at least one false positive (pd > 0.975) at 3% or less
+   with 3, 5 and 10 groups, against about 5% for Tukey's test and up to 54%
+   without pooling. Still open: pooling has less power than Tukey's test when
+   a single group stands out, because it shrinks that group toward the
+   others. Should the standard then also show the unpooled comparison, or
+   should the model use a heavier-tailed distribution for the group means?
 4. **Predictive statements.** Should the standard add the probability that a
    new sample from A has a higher index than one from B, a common-language
    effect size?
 
 # Bibliography
 
+- Gelman, Andrew, Jennifer Hill, and Masanao Yajima. 2012. "Why We (Usually) Don't Have to Worry About Multiple Comparisons." *Journal of Research on Educational Effectiveness* 5 (2): 189–211.
 - Kruschke, John K. 2018. "Rejecting or Accepting Parameter Values in Bayesian Estimation." *Advances in Methods and Practices in Psychological Science* 1 (2): 270–80.
 - Kruschke, John K. 2021. "Bayesian Analysis Reporting Guidelines." *Nature Human Behaviour* 5: 1282–91.
 - Makowski, Dominique, Mattan S. Ben-Shachar, S. H. Annabel Chen, and Daniel Lüdecke. 2019. "Indices of Effect Existence and Significance in the Bayesian Framework." *Frontiers in Psychology* 10: 2767.

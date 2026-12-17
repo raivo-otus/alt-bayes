@@ -2,7 +2,7 @@
 % Please edit documentation in R/fit.R
 \name{clear_model_cache}
 \alias{clear_model_cache}
-\title{Forget the compiled model}
+\title{Forget the compiled models}
 \usage{
 clear_model_cache()
 }
@@ -11,7 +11,8 @@ clear_model_cache()
 }
 \description{
 The first call of \code{\link[=bayes_compare]{bayes_compare()}} in an R session compiles the Stan model
-and keeps it; later calls reuse it. This removes the kept model, so the next
-call compiles again. It is rarely needed, for example to time the
-compilation.
+and keeps it; later calls reuse it. The models with and without partial
+pooling are compiled separately, each once. This removes the kept models,
+so the next call compiles again. It is rarely needed, for example to time
+the compilation.
 }

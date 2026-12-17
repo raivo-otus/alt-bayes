@@ -4,10 +4,19 @@
 \alias{simulate_groups}
 \title{Simulate data of one scenario}
 \usage{
-simulate_groups(k, n, n1 = n, sd1 = 1, shift = 0, dist = "normal")
+simulate_groups(
+  k,
+  n,
+  n1 = n,
+  sd1 = 1,
+  shift = 0,
+  dist = "normal",
+  pattern = c("one", "spread")
+)
 }
 \arguments{
-\item{k, n, n1, sd1, shift, dist}{A scenario; see \code{\link[=simulation_scenarios]{simulation_scenarios()}}.}
+\item{k, n, n1, sd1, shift, dist, pattern}{A scenario; see
+\code{\link[=simulation_scenarios]{simulation_scenarios()}}.}
 }
 \value{
 A data frame with \code{y} and \code{group} (factor \code{g1} to \code{gk}), and the

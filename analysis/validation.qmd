@@ -14,8 +14,9 @@ format-links: false
 
 # 0. Summary
 
-`bayes_compare()` was checked on simulated data, in 15 scenarios of 200
-replicates each, against four classical methods. In short:
+`bayes_compare()` was checked on simulated data, in 19 scenarios of 200
+replicates each, without and with partial pooling of the group means, against
+four classical methods. In short:
 
 - **Two groups, normal data: as well calibrated as the Welch t-test.** False
   positives at the nominal 5% and 95% intervals that cover the truth 95% of
@@ -26,9 +27,19 @@ replicates each, against four classical methods. In short:
   below 5%.
 - **Normal data: slightly less power than Welch's t-test.** The price of
   robustness.
-- **No adjustment for multiple comparisons.** With five groups, one replicate
-  in five had at least one false positive, against about one in twenty for
-  Tukey, Games-Howell and Dunn.
+- **Without pooling, no adjustment for multiple comparisons.** With five
+  groups, one replicate in five had at least one false positive, against about
+  one in twenty for Tukey, Games-Howell and Dunn.
+- **Partial pooling controls false positives across many groups.** With no
+  true differences among 3, 5 or 10 groups, at most 3% of the replicates had
+  a false positive, fewer than with Tukey's test, with no threshold that
+  depends on the number of comparisons. That is why it is the default with 3
+  or more groups; its price follows.
+- **Pooling costs power when one group stands out.** It shrinks that group
+  toward the others: with five groups and one shifted by 1 sd, it found 18% of
+  the true differences (Tukey 27%), understated them by about 40%, and its
+  intervals covered them 88% of the time. With ten groups whose means were
+  spread evenly, it found more than Tukey's test (31% against 18%).
 - **Too narrow intervals for a very small, very variable group.** Five
   samples with three times the sd of a group of 30 gave more false positives
   than Welch's test.
@@ -41,25 +52,30 @@ The numbers, and what they mean for the next version, follow.
 # 1. Design
 
 The pipeline in `_targets.R` simulates data with known group means and
-compares the groups with `bayes_compare()` and with four classical methods:
+compares the groups with `bayes_compare()`, without and with partial pooling,
+and with four classical methods:
 
 | Method | What it is | Adjusted for multiple comparisons |
 |---|---|---|
-| Bayesian | `bayes_compare()`: robust Student-t model with group-specific sds; a difference is declared when pd > 0.975 | No |
+| Bayesian | `bayes_compare(pooling = "none")`: robust Student-t model with group-specific means and sds; a difference is declared when pd > 0.975 | No |
+| Bayesian pooled | `bayes_compare(pooling = "partial")`, the default with 3 or more groups: the same model with partially pooled means (fitted only with 3 or more groups); same decision rule | By shrinkage of the means, not of the p-values |
 | Welch | Welch t-test of each pair | No |
 | Tukey | ANOVA and Tukey's honest significant differences (equal variances) | Yes |
 | Games-Howell | Games-Howell test (unequal variances) | Yes |
 | Dunn | Kruskal-Wallis follow-up: Dunn's rank test, Benjamini-Hochberg adjustment | Yes |
 
 The classical methods declare a difference when p < 0.05. For the Bayesian
-model, pd > 0.975 is the same two-sided 5% level, since p ≈ 2(1 − pd).
+models, pd > 0.975 is the same two-sided 5% level, since p ≈ 2(1 − pd) without
+pooling.
 
 Each scenario sets the number of groups, their sizes and sds, the true
 difference and the shape of the data. All groups have mean 0 and sd 1, except
 that the first group may differ in size and sd and the last group may have its
-mean shifted. Errors are normal, heavy-tailed (t with 3 degrees of freedom),
-normal with 5% outliers, or right-skewed (lognormal), always scaled to mean 0
-and sd 1, so the true difference in means is known exactly.
+mean shifted. In two scenarios with many groups the means are instead spread
+evenly from 0 to the shift, so that every pair differs. Errors are normal,
+heavy-tailed (t with 3 degrees of freedom), normal with 5% outliers, or
+right-skewed (lognormal), always scaled to mean 0 and sd 1, so the true
+difference in means is known exactly.
 
 ```{r}
 #| label: setup
@@ -74,6 +90,7 @@ label <- function(s) {
         s$k, " groups, n = ", ifelse(s$n1 == s$n, s$n, paste0(s$n1, " & ", s$n)),
         ifelse(s$sd1 != 1, paste0(", sd ", s$sd1, ":1"), ""),
         ifelse(s$shift != 0, paste0(", shift ", s$shift), ""),
+        ifelse(s$pattern == "spread", " spread", ""),
         ", ", s$dist
     )
 }
@@ -81,9 +98,11 @@ summary_tab$label <- label(summary_tab)
 # scenarios in the order of simulation_scenarios(), first at the top
 summary_tab$label <- factor(summary_tab$label,
                             levels = rev(unique(summary_tab$label)))
-methods <- c("Bayesian", "Welch", "Games-Howell", "Tukey", "Dunn")
+methods <- c("Bayesian", "Bayesian pooled", "Welch", "Games-Howell", "Tukey",
+             "Dunn")
 summary_tab$method <- factor(summary_tab$method, levels = methods)
-method_colours <- c(Bayesian = "#0072B2", Welch = "#E69F00",
+method_colours <- c(Bayesian = "#0072B2", `Bayesian pooled` = "#56B4E9",
+                    Welch = "#E69F00",
                     `Games-Howell` = "#009E73", Tukey = "#CC79A7",
                     Dunn = "#999999")
 reps <- max(summary_tab$reps)
@@ -107,7 +126,7 @@ num <- function(scenario, method, column, digits = 2) {
 s <- simulation_scenarios()
 s$description <- label(s)
 knitr::kable(s[c("scenario", "description")], format = "pipe",
-             caption = "Scenarios. 'n = 5 & 30': the first group has 5 samples, the others 30. 'sd 3:1': the first group's sd is 3 times the others'. 'shift': true difference of the last group's mean, in sds.")
+             caption = "Scenarios. 'n = 5 & 30': the first group has 5 samples, the others 30. 'sd 3:1': the first group's sd is 3 times the others'. 'shift': true difference of the last group's mean, in sds; 'shift spread': the means are evenly spaced from 0 to the shift.")
 ```
 
 Each scenario was replicated `r reps` times. With `r reps` replicates the
@@ -180,20 +199,135 @@ knitr::kable(fw, format = "pipe", row.names = FALSE,
              col.names = c("Scenario", "Method", "Per contrast", "Family-wise"))
 ```
 
-Per contrast, the Bayesian model and the unadjusted Welch tests stay near 5%;
-the adjusted methods fall below it, because they spend the 5% on the whole
-family. Family-wise, the picture reverses: with five groups (ten contrasts) at
-least one false positive appeared in
-`r pct("null_k5_n10_normal", "Bayesian", "fwer")` of the Bayesian replicates and
+Per contrast, the Bayesian model without pooling and the unadjusted Welch
+tests stay near 5%. The adjusted methods fall below it, because they spend the
+5% on the whole family, and so does the pooled model, which shrinks the
+differences. Family-wise, the picture reverses: with five groups (ten
+contrasts) at least one false positive appeared in
+`r pct("null_k5_n10_normal", "Bayesian", "fwer")` of the replicates of the
+Bayesian model without pooling and
 `r pct("null_k5_n10_normal", "Welch", "fwer")` of the Welch ones, against
-`r pct("null_k5_n10_normal", "Tukey", "fwer")` for Tukey's test.
+`r pct("null_k5_n10_normal", "Tukey", "fwer")` for Tukey's test and
+`r pct("null_k5_n10_normal", "Bayesian pooled", "fwer")` for the pooled model.
 
-This is what the model promises: each posterior probability is correct for its
-own contrast, and nothing more. It is not what readers of a post-hoc table
-expect. Two remedies to evaluate in this pipeline: partial pooling of the group
-means, which shrinks noisy differences when there are many groups (Gelman, Hill
-and Yajima 2012), and a stricter pd threshold that grows with the number of
-contrasts.
+This is what the model without pooling promises: each posterior probability is
+correct for its own contrast, and nothing more. It is not what readers of a
+post-hoc table expect. Section 2.2 evaluates the remedy now built into
+`bayes_compare()`: partial pooling of the group means.
+
+## 2.2. Partial pooling
+
+With partial pooling (`pooling = "partial"`, the default with 3 or more
+groups), the group means are drawn from a common normal distribution whose sd,
+tau, is estimated from the data (Gelman, Hill and Yajima 2012). When the groups
+differ little, tau is small and the means shrink toward each other, so noisy
+differences lose their certainty; the decision rule (pd > 0.975) stays the
+same.
+
+```{r}
+#| label: fwer-by-k
+#| echo: false
+#| fig-height: 3.5
+#| fig-width: 8
+byk <- summary_tab[summary_tab$scenario %in%
+                       c("null_k3_n10_normal", "null_k5_n10_normal",
+                         "null_k10_n10_normal"), ]
+ggplot(byk, aes(x = k, y = fwer, colour = method)) +
+    geom_hline(yintercept = 0.05, linetype = "dashed") +
+    geom_line() +
+    geom_point() +
+    scale_colour_manual(values = method_colours) +
+    scale_x_continuous(breaks = c(3, 5, 10)) +
+    scale_y_continuous(labels = scales::percent) +
+    labs(x = "Number of groups", y = "Family-wise error rate", colour = NULL,
+         title = "Replicates with at least one false positive",
+         subtitle = "No true differences, 10 samples per group, normal data. Dashed: 5%") +
+    theme_minimal()
+```
+
+```{r}
+#| label: pooling-table
+#| echo: false
+pm <- c("Bayesian", "Bayesian pooled", "Games-Howell", "Tukey")
+pool <- summary_tab[summary_tab$k > 2 & summary_tab$method %in% pm,
+                    c("label", "method", "fpr", "fwer", "power",
+                      "coverage_alt", "bias_alt")]
+pool <- pool[order(pool$label, decreasing = TRUE), ]
+for (col in c("fpr", "fwer", "power", "coverage_alt")) {
+    pool[[col]] <- ifelse(is.na(pool[[col]]), "",
+                          scales::percent(pool[[col]], accuracy = 0.1))
+}
+pool$bias_alt <- ifelse(is.na(pool$bias_alt), "",
+                        sprintf("%.2f", pool$bias_alt))
+knitr::kable(pool, format = "pipe", row.names = FALSE,
+             col.names = c("Scenario", "Method", "FPR per contrast",
+                           "Family-wise", "Power",
+                           "Coverage of true differences",
+                           "Bias toward zero"),
+             caption = "Scenarios with 3 or more groups. Bias toward zero: mean error of the truly non-null differences in the direction of the true difference; negative values understate them.")
+```
+
+Pooling did what the classical adjustments do, without their machinery. With no
+true differences, at least one false positive appeared in
+`r pct("null_k3_n10_normal", "Bayesian pooled", "fwer")`,
+`r pct("null_k5_n10_normal", "Bayesian pooled", "fwer")` and
+`r pct("null_k10_n10_normal", "Bayesian pooled", "fwer")` of the replicates with
+3, 5 and 10 groups, against
+`r pct("null_k3_n10_normal", "Bayesian", "fwer")`,
+`r pct("null_k5_n10_normal", "Bayesian", "fwer")` and
+`r pct("null_k10_n10_normal", "Bayesian", "fwer")` without pooling and
+`r pct("null_k3_n10_normal", "Tukey", "fwer")`,
+`r pct("null_k5_n10_normal", "Tukey", "fwer")` and
+`r pct("null_k10_n10_normal", "Tukey", "fwer")` with Tukey's test. Unlike a
+correction, nothing in the method depends on the number of contrasts: the
+model learns from all groups together that they differ little, and tau stays
+small.
+Pooling is, if anything, conservative: per contrast it declared a difference in
+at most `r scales::percent(max(summary_tab$fpr[summary_tab$method == "Bayesian pooled"], na.rm = TRUE), accuracy = 0.1)`
+of the null contrasts, and the intervals of truly null contrasts covered zero
+in at least `r scales::percent(min(summary_tab$coverage_null[summary_tab$method == "Bayesian pooled"], na.rm = TRUE), accuracy = 0.1)`
+of them.
+
+The price is power where one group stands out from the rest. With five groups
+and the last shifted by 1 sd, the pooled model found
+`r pct("alt_k5_n10_shift1_normal", "Bayesian pooled", "power")` of the true
+differences, against `r pct("alt_k5_n10_shift1_normal", "Tukey", "power")` for
+Tukey's test and `r pct("alt_k5_n10_shift1_normal", "Bayesian", "power")`
+without pooling; with three groups,
+`r pct("alt_k3_n10_shift1_normal", "Bayesian pooled", "power")` against
+`r pct("alt_k3_n10_shift1_normal", "Tukey", "power")`. Four groups that agree
+pull tau down, and the fifth is shrunk toward them: its differences were
+understated by
+`r sprintf("%.2f", -val("alt_k5_n10_shift1_normal", "Bayesian pooled", "bias_alt"))`
+sd on average, about 40% of the true 1, and the 95% intervals contained them in
+only `r pct("alt_k5_n10_shift1_normal", "Bayesian pooled", "coverage_alt")` of
+the contrasts. This is the known weakness of a normal distribution for the
+group means: it expects no outlying group, so it pulls one in.
+
+Where many groups differ, pooling has the advantage. With ten groups whose
+means are spread evenly over 2 sd, tau is large, the shrinkage small, and the
+pooled model found
+`r pct("alt_k10_n10_shift2_spread_normal", "Bayesian pooled", "power")` of the
+true differences against
+`r pct("alt_k10_n10_shift2_spread_normal", "Tukey", "power")` for Tukey's test
+and `r pct("alt_k10_n10_shift2_spread_normal", "Games-Howell", "power")` for
+Games-Howell's, whose corrections grow with the 45 contrasts. With five groups
+spread over 1.5 sd the three were close
+(`r pct("alt_k5_n10_shift1.5_spread_normal", "Bayesian pooled", "power")`,
+`r pct("alt_k5_n10_shift1.5_spread_normal", "Tukey", "power")` and
+`r pct("alt_k5_n10_shift1.5_spread_normal", "Games-Howell", "power")`).
+
+The pooled model is harder to sample: its group effects form a funnel when tau
+is near zero. With `adapt_delta = 0.999`, its default, at most
+`r scales::percent(max(summary_tab$divergent[summary_tab$method == "Bayesian pooled"], na.rm = TRUE), accuracy = 0.1)`
+of the fits in a scenario had divergent transitions and at least
+`r scales::percent(min(summary_tab$converged[summary_tab$method == "Bayesian pooled"], na.rm = TRUE), accuracy = 0.1)`
+passed every convergence check. A pooled fit took about
+`r sprintf("%.0f", median(summary_tab$seconds[summary_tab$method == "Bayesian pooled"]))`
+seconds, against
+`r sprintf("%.1f", median(summary_tab$seconds[summary_tab$method == "Bayesian" & summary_tab$k > 2]))`
+seconds without pooling.
+
 
 # 3. Power
 
@@ -227,11 +361,14 @@ against `r pct("alt_k2_n10_shift1_skewed", "Welch", "power")`. With outliers
 the two are close. Dunn's rank test had the most power with skew and outliers,
 but it does not estimate a difference in means.
 
-With three groups, the Bayesian model detected
+With three groups, the Bayesian model without pooling detected
 `r pct("alt_k3_n10_shift1_normal", "Bayesian", "power")` of the true differences
 against `r pct("alt_k3_n10_shift1_normal", "Tukey", "power")` for Tukey's test.
 This is the other side of the missing multiplicity adjustment: more true
-differences found, and more false ones.
+differences found, and more false ones. The pooled model, the default with
+three groups, found
+`r pct("alt_k3_n10_shift1_normal", "Bayesian pooled", "power")`: fewer than
+Tukey's test when one group stands out, as section 2.2 explains.
 
 # 4. Intervals and estimates
 
@@ -258,7 +395,8 @@ ggplot(cov, aes(x = coverage, y = label, colour = method)) +
 ```{r}
 #| label: estimates
 #| echo: false
-est <- summary_tab[summary_tab$method %in% c("Bayesian", "Welch"),
+est <- summary_tab[summary_tab$method %in%
+                       c("Bayesian", "Bayesian pooled", "Welch"),
                    c("label", "method", "bias", "rmse", "width")]
 est <- est[order(est$label, decreasing = TRUE), ]
 knitr::kable(est, format = "pipe", digits = 3, row.names = FALSE,
@@ -276,10 +414,10 @@ intervals. With so few samples the posterior of the small group's sd leans on
 the prior and on the degrees of freedom shared with the large group. A wider
 prior on the sds, or degrees of freedom per group, are the changes to try.
 
-The estimates showed no systematic bias: the largest, in the skewed null
-scenario, is shared by the classical estimates, so it lies in the simulated
-data rather than in the model. With heavy tails their error was
-clearly smaller than the classical ones (RMSE
+Without pooling, the estimates showed no systematic bias: the largest, with a
+small variable group and with skew, are shared by the classical estimates, so
+they lie in the simulated data rather than in the model. With heavy tails
+their error was clearly smaller than the classical ones (RMSE
 `r num("null_k2_n10_t3", "Bayesian", "rmse")` against
 `r num("null_k2_n10_t3", "Welch", "rmse")`), and so with skew
 (`r num("null_k2_n10_skewed", "Bayesian", "rmse")` against
@@ -287,6 +425,18 @@ clearly smaller than the classical ones (RMSE
 skewed data the Student-t location lies between the mean and the mode. When
 the groups share their shape, as here, differences in location equal
 differences in means; when they do not, they need not.
+
+With partial pooling, the intervals of truly null contrasts were conservative:
+they covered zero in at least
+`r scales::percent(min(summary_tab$coverage_null[summary_tab$method == "Bayesian pooled"], na.rm = TRUE), accuracy = 0.1)`
+of them. For true differences they were too narrow where one group stood out
+(`r pct("alt_k5_n10_shift1_normal", "Bayesian pooled", "coverage_alt")` with
+five groups), because the estimates are shrunk toward zero: the pooled bias in
+the table is the shrinkage. Shrinkage trades bias for variance, so the RMSE of
+the pooled estimates stayed close to that of the unpooled ones
+(`r num("alt_k5_n10_shift1_normal", "Bayesian pooled", "rmse")` against
+`r num("alt_k5_n10_shift1_normal", "Bayesian", "rmse")` with five groups and
+one shifted).
 
 # 5. Negligible differences
 
@@ -313,9 +463,10 @@ is useful as a continuous measure (how much of the posterior lies among
 negligible differences), but not as a test of equivalence at the sample sizes
 of typical microbiome studies.
 
-Fits that failed a convergence check were rare: at most
-`r scales::percent(1 - min(summary_tab$converged, na.rm = TRUE), accuracy = 0.1)`
-of the replicates in a scenario, mostly with heavy-tailed or skewed data.
+Without pooling, fits that failed a convergence check were rare: at most
+`r scales::percent(1 - min(summary_tab$converged[summary_tab$method == "Bayesian"], na.rm = TRUE), accuracy = 0.1)`
+of the replicates in a scenario, mostly with heavy-tailed or skewed data (for
+the pooled model, see section 2.2).
 A fit took about `r sprintf("%.1f", median(summary_tab$seconds[summary_tab$method == "Bayesian"]))`
 seconds with the four chains run one after another, against a few milliseconds
 for the classical tests.
@@ -325,19 +476,26 @@ for the classical tests.
 For two groups, `bayes_compare()` is a sound replacement for the Welch t-test:
 equally well calibrated with normal data, more precise with the heavy tails,
 outliers and skew common in microbiome data, at a small cost in power with
-normal data. Before it is proposed more widely, four things need work:
+normal data. For more groups, partial pooling gives it the protection against
+false positives that readers expect from post-hoc tests. Before it is proposed
+more widely, four things need work:
 
-1. **Many groups.** Decide how the method should treat multiplicity: partial
-   pooling, a threshold that depends on the number of contrasts, or a clear
-   statement that probabilities are per contrast. Evaluate the options here.
+1. **One group that stands out.** Partial pooling, now the default with 3 or
+   more groups, keeps the family-wise error rate below Tukey's without a
+   threshold that depends on the number of contrasts (section 2.2). Its
+   weakness is a single outlying group, which it shrinks too far: lower power
+   than Tukey's test and intervals that miss the true difference too often. A
+   heavier-tailed distribution for the group means (Student-t instead of
+   normal), which lets one group stand apart while the others are pooled, is
+   the change to evaluate next.
 2. **Small, variable groups.** Find why the intervals are too narrow with 5
    samples and a large sd (prior on the sds, shared degrees of freedom), and
    rerun that scenario.
 3. **The default ROPE.** |d| ≤ 0.1 is out of reach at typical sample sizes;
    revisit the default (for example |d| ≤ 0.2) or present P(ROPE) only as a
    continuous quantity (see the open questions in `analysis/reporting.qmd`).
-4. **More scenarios.** Observed richness (counts), more groups, and more
-   replicates for the borderline cases.
+4. **More scenarios.** Observed richness (counts), a small group that stands
+   out from the others, and more replicates for the borderline cases.
 
 # Appendix: all results
 
@@ -345,7 +503,8 @@ normal data. Before it is proposed more widely, four things need work:
 #| label: all-results
 #| echo: false
 cols <- c("scenario", "method", "reps", "fpr", "fwer", "power", "coverage",
-          "width", "bias", "rmse", "equivalence", "converged", "seconds")
+          "coverage_alt", "width", "bias", "bias_alt", "rmse", "equivalence",
+          "converged", "divergent", "seconds")
 knitr::kable(summary_tab[cols], format = "pipe", digits = 3, row.names = FALSE)
 ```
 

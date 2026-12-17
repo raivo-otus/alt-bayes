@@ -24,10 +24,17 @@ One row per scenario and method:
 right direction;
 \item \code{coverage}, \code{width}: share of intervals that contain the true
 difference, and their mean width;
+\item \code{coverage_null}, \code{coverage_alt}: coverage of the truly null and the
+truly non-null contrasts. Partial pooling shrinks large differences,
+so it can lower the second;
 \item \code{bias}, \code{rmse}: of the estimates;
+\item \code{bias_alt}: mean error of the truly non-null contrasts in the
+direction of the true difference; negative when estimates understate
+the size of true differences, as shrinkage does;
 \item \code{equivalence}: share of truly null contrasts with \code{p_in_rope} above
 \code{equivalence} (Bayesian only);
-\item \code{converged}: share of fits that passed all checks (Bayesian only);
+\item \code{converged}: share of fits that passed all checks, and \code{divergent}:
+share of fits with divergent transitions (Bayesian only);
 \item \code{seconds}: median time per replicate;
 \item \code{fpr_se}, \code{power_se}: Monte Carlo standard errors.
 }

@@ -15,6 +15,7 @@
 \code{x}, invisibly.
 }
 \description{
-Shows the group means and sds, the contrasts and a one-line diagnostics
-check. Estimates are posterior medians with credible intervals.
+Shows the group means and sds, the between-group sd with partial pooling,
+the contrasts and a one-line diagnostics check. Estimates are posterior
+medians with credible intervals.
 }

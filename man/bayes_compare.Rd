@@ -10,6 +10,7 @@ bayes_compare(
   group,
   contrast = c("pairwise", "reference"),
   reference = NULL,
+  pooling = c("auto", "none", "partial"),
   rope = 0.1,
   rope.scale = c("d", "raw"),
   ci = 0.95,
@@ -38,6 +39,10 @@ compares every other group with the reference group.}
 plots, and the comparison group when \code{contrast = "reference"}. Defaults
 to the first level.}
 
+\item{pooling}{How the group means are modelled (see Model): \code{"auto"}
+(partial pooling with 3 or more groups, none with 2), \code{"none"} or
+\code{"partial"}.}
+
 \item{rope}{Half-width of the region of practical equivalence, or \code{NULL} to
 skip it. The default, 0.1 in units of Cohen's d, is half of what Cohen
 called a small effect.}
@@ -62,8 +67,8 @@ random one.}
 \item{keep.fit}{Keep the fitted \code{brmsfit} in the result (needed for
 \code{plot(type = "ppc")}).}
 
-\item{...}{Passed to \code{\link[brms:brm]{brms::brm()}}, for example
-\code{control = list(adapt_delta = 0.99)}.}
+\item{...}{Passed to \code{\link[brms:brm]{brms::brm()}}, for example \code{control = list(adapt_delta = 0.99)}. The model with partial pooling uses \code{adapt_delta = 0.999} (brms's
+default is 0.8) unless \code{control} sets it.}
 }
 \value{
 An object of class \code{bayes_compare}, a list with
@@ -73,9 +78,12 @@ An object of class \code{bayes_compare}, a list with
 \item \code{diagnostics}: convergence checks (R-hat, effective sample sizes,
 divergent transitions) and \code{ok}, whether all passed;
 \item \code{draws}: posterior draws of the group means (\code{mu}) and sds (\code{sigma}),
-one column per group, on the scale of the outcome, and of \code{nu};
+one column per group, on the scale of the outcome, of \code{nu}, and, with
+partial pooling, of the between-group sd \code{tau} (on the scale of the
+outcome; \code{NULL} without pooling);
 \item \code{data}: the outcome and groups used;
-\item \code{settings}: the arguments, priors and software versions;
+\item \code{settings}: the arguments (with \code{pooling} resolved to \code{"none"} or
+\code{"partial"}), priors, sampler settings and software versions;
 \item \code{fit}: the \code{brmsfit}, or \code{NULL}.
 }
 
@@ -92,17 +100,34 @@ probabilities instead of p-values.
 \section{Model}{
 
 The outcome is standardised (mean 0, sd 1) and modelled with a Student-t
-distribution, with a mean and an sd for each group (no pooling) and a common
-degrees-of-freedom parameter \code{nu}, which makes the model robust to outliers:
+distribution, with a mean and an sd for each group and a common
+degrees-of-freedom parameter \code{nu}, which makes the model robust to outliers.
+Without pooling (\code{pooling = "none"}), each group mean has its own prior:
 
 \deqn{y_i \sim t(\nu, \mu_{g[i]}, \sigma_{g[i]}), \quad
   \mu_g \sim N(0, 2.5), \quad \log \sigma_g \sim N(0, 1), \quad
   \nu \sim \Gamma(2, 0.1)}
 
+With partial pooling (\code{pooling = "partial"}), the group means are drawn
+from a common normal distribution whose sd \eqn{\tau}, the between-group
+sd, is estimated from the data:
+
+\deqn{\mu_g = \alpha + r_g, \quad r_g \sim N(0, \tau), \quad
+  \alpha \sim N(0, 2.5), \quad \tau \sim N^+(0, 1)}
+
+This shrinks the group means toward each other, the more so the less the
+data tell them apart. Comparisons among many groups then become more
+cautious by themselves, without a separate correction for multiple
+comparisons (Gelman, Hill and Yajima 2012). The sds are not pooled, so
+groups may still differ in spread. The default, \code{pooling = "auto"}, pools
+with 3 or more groups; with 2 groups \eqn{\tau} would rest on a single
+difference.
+
 The priors are weakly informative on the standardised scale. All results
-are reported on the scale of the outcome. The model is fitted with
-\code{\link[brms:brm]{brms::brm()}}. The first call in an R session compiles it, which takes a
-minute or so; later calls reuse it and take about a second.
+are reported on the scale of the outcome. The models are fitted with
+\code{\link[brms:brm]{brms::brm()}}. The first call in an R session that uses a model compiles
+it, which takes a minute or so; later calls reuse it and take about a
+second without pooling and a few seconds with it.
 }
 
 \section{Results}{
@@ -116,8 +141,9 @@ by the root mean square of the two group sds.
 \item \code{p_greater}: posterior probability that the mean of A is greater than the
 mean of B.
 \item \code{pd}: probability of direction, the larger of \code{p_greater} and
-\code{1 - p_greater}. Under weak priors the two-sided p-value of a classical
-test is close to \code{2 * (1 - pd)}.
+\code{1 - p_greater}. Without pooling and under weak priors, the two-sided
+p-value of an unadjusted classical test is close to \code{2 * (1 - pd)};
+with partial pooling, pd is lower, because the differences are shrunk.
 \item \code{p_below_rope}, \code{p_in_rope}, \code{p_above_rope}: posterior probabilities that
 the difference is meaningfully negative, practically zero, or
 meaningfully positive, given the region of practical equivalence
@@ -142,6 +168,10 @@ plot(res, type = "contrasts")
 }
 }
 \references{
+Gelman A, Hill J, Yajima M (2012). Why we (usually) don't have to worry
+about multiple comparisons. \emph{Journal of Research on Educational
+Effectiveness} 5(2), 189-211.
+
 Kruschke JK (2013). Bayesian estimation supersedes the t test. \emph{Journal of
 Experimental Psychology: General} 142(2), 573-603.
 

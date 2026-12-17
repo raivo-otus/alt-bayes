@@ -88,7 +88,7 @@ All results are reported back on the scale of the Shannon index.
 res <- bayes_compare(df, outcome = "shannon", group = "Diet", seed = seed)
 ```
 
-    compiling the Stan model (once per R session)
+    compiling the Stan model without partial pooling (once per R session)
 
 ``` r
 res
@@ -277,16 +277,17 @@ writeLines(strwrap(report_methods(res)))
     the priors, on that scale, were normal(0, 2.5) on the group means,
     normal(0, 1) on the log standard deviations and gamma(2, 0.1) on the
     degrees of freedom. The model was fitted with brms 2.23.0 (Bürkner
-    2017) and rstan 2.32.7, with 4 chains of 2000 iterations (1000 warmup),
-    giving 4000 posterior draws. All R-hat values were below 1.01, bulk and
-    tail effective sample sizes were at least 2513 and there were no
-    divergent transitions. Every pair of groups was compared. We report
-    posterior medians with 95% equal-tailed credible intervals and the
-    posterior probability of the direction of each difference, and the
-    probability that the difference lies within a region of practical
-    equivalence of |d| <= 0.1 (Makowski et al. 2019). Cohen's d was
-    computed for each posterior draw as the difference in means divided by
-    the root mean square of the two group standard deviations.
+    2017) and rstan 2.32.7, with 4 chains of 2000 iterations (1000 warmup)
+    and a target acceptance rate (adapt_delta) of 0.8, giving 4000
+    posterior draws. All R-hat values were below 1.01, bulk and tail
+    effective sample sizes were at least 2513 and there were no divergent
+    transitions. Every pair of groups was compared. We report posterior
+    medians with 95% equal-tailed credible intervals and the posterior
+    probability of the direction of each difference, and the probability
+    that the difference lies within a region of practical equivalence of
+    |d| <= 0.1 (Makowski et al. 2019). Cohen's d was computed for each
+    posterior draw as the difference in means divided by the root mean
+    square of the two group standard deviations.
 
 # Bibliography
 

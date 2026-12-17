@@ -57,6 +57,6 @@
         normal(0, 1) on each group log sd (standardised scale)
         gamma(2, 0.1) on the degrees of freedom
       
-      Sampler: 4 chains, 2000 iterations (1000 warmup), seed 1
+      Sampler: 4 chains, 2000 iterations (1000 warmup), adapt_delta 0.8, seed 1
       Versions: altbayes 0.0.0.9000, brms 2.23.0, rstan 2.32.7
 

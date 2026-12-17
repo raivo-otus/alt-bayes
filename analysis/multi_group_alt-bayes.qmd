@@ -17,7 +17,8 @@ format-links: false
 This report demonstrates the use and interpretation of a probabilistic alternative
 to multi-group comparisons of alpha diversity. Group means are estimated with
 `bayes_compare()` from `R/`, which fits a robust Bayesian model with the `brms`
-package and reports every pairwise difference in a standard format (see
+package, pools the group means partially in place of a correction for multiple
+comparisons, and reports every pairwise difference in a standard format (see
 `analysis/reporting.qmd`). The results are compared with ANOVA and
 Kruskal-Wallis and their post-hoc tests.
 
@@ -56,7 +57,6 @@ table(df$Age)
 The response variable is the Shannon index, and the grouping variable is the 3 classes
 of `Age`: `Adult`, `Middle_age` and `Elderly`.
 
-The model estimates the mean of each group directly, with no intercept.
 Groups are allowed unequal standard deviations, and the data are modelled with a
 Student-t distribution whose degrees of freedom $\nu$ are estimated from the
 data, which makes the estimates robust to outliers:
@@ -65,11 +65,27 @@ $$
 y_{i} \sim \mathcal{T}(\nu, \mu_{g[i]}, \sigma_{g[i]})
 $$
 
+With three or more groups, `bayes_compare()` pools the group means partially
+(its default, `pooling = "auto"`): each mean is an overall mean $\alpha$ plus a
+group effect drawn from a normal distribution whose standard deviation $\tau$,
+the between-group sd, is estimated from the data:
+
+$$
+\mu_g = \alpha + r_g, \quad r_g \sim \mathcal{N}(0, \tau)
+$$
+
+When the data tell the groups apart only weakly, $\tau$ is small and the
+means shrink toward each other; when they differ clearly, they hardly shrink.
+This makes the comparison of many groups more cautious by itself, in place of a
+correction for multiple comparisons (Gelman, Hill and Yajima 2012). The
+standard deviations are not pooled.
+
 `bayes_compare()` standardises the Shannon index before fitting and puts weakly
 informative priors on that scale:
 
 $$
-\mu_g \sim \mathcal{N}(0, 2.5), \quad \log(\sigma_g) \sim \mathcal{N}(0, 1), \quad \nu \sim \Gamma(2, 0.1)
+\alpha \sim \mathcal{N}(0, 2.5), \quad \tau \sim \mathcal{N}^+(0, 1), \quad
+\log(\sigma_g) \sim \mathcal{N}(0, 1), \quad \nu \sim \Gamma(2, 0.1)
 $$
 
 All results are reported back on the scale of the Shannon index.
@@ -82,11 +98,13 @@ res
 ```
 
 The group table already shows that the `Middle_age` group has a lower mean
-Shannon index than the other two. The contrast table quantifies each pairwise
-difference: its estimate and 95% credible interval (CrI), its size in standard
-deviations (Cohen's d), the probability that the first group of the contrast
-has the higher mean (`P(>0)`), and the probability that the difference is
-negligible, smaller than 0.1 standard deviations (`P(ROPE)`).
+Shannon index than the other two. The line below it gives the between-group
+sd, tau, which sets how strongly the means are pooled. The contrast table
+quantifies each pairwise difference: its estimate and 95% credible interval
+(CrI), its size in standard deviations (Cohen's d), the probability that the
+first group of the contrast has the higher mean (`P(>0)`), and the probability
+that the difference is negligible, smaller than 0.1 standard deviations
+(`P(ROPE)`).
 
 The last line checks convergence: R-hat values below 1.01, effective sample
 sizes above 400 and no divergent transitions.
@@ -102,8 +120,11 @@ plot(res)
 ```
 
 Each half-eye shows the posterior of a group mean, with its median and 66% and
-95% credible intervals; the dots beside it are the samples. The `Adult` and
-`Elderly` means overlap a lot, while the `Middle_age` mean is lower.
+95% credible intervals; the dots beside it are the samples, and the diamond
+is the sample mean. Each posterior mean lies a little closer to the others
+than its sample mean: partial pooling has shrunk them toward each other. The
+`Adult` and `Elderly` means overlap a lot, while the `Middle_age` mean is
+lower.
 
 ```{r}
 #| label: plot-contrasts
@@ -164,11 +185,51 @@ Combining the probabilities and effect sizes:
   spans both directions. The data can rule out neither a negligible nor a
   moderate difference.
 
-The model makes no adjustment for multiple comparisons: each probability is
-read on its own, as with unadjusted pairwise tests. The validation study
-(`analysis/validation.qmd`) shows what this costs: with three groups and no
-true differences, about one replicate in ten had at least one contrast with
-pd > 0.975; with five groups, one in five.
+## 4.1. What partial pooling changed
+
+With three groups, `bayes_compare()` pooled the group means partially. The same
+comparison without pooling shows what that changed:
+
+```{r}
+#| label: pooling
+#| code-summary: The same comparison without pooling
+res_none <- bayes_compare(df, outcome = "shannon", group = "Age",
+                          pooling = "none", seed = seed, keep.fit = FALSE)
+k0 <- res_none$contrasts
+est_ci <- function(est, lower, upper) {
+    sprintf("%.2f [%.2f, %.2f]", est, lower, upper)
+}
+knitr::kable(data.frame(
+    Contrast = k$contrast,
+    `Partially pooled [95% CrI]` = est_ci(k$estimate, k$lower, k$upper),
+    `P(>0), pooled` = sprintf("%.3f", k$p_greater),
+    `Not pooled [95% CrI]` = est_ci(k0$estimate, k0$lower, k0$upper),
+    `P(>0), not pooled` = sprintf("%.3f", k0$p_greater),
+    check.names = FALSE
+), format = "pipe")
+tau <- quantile(res$draws$tau, c(0.5, 0.025, 0.975))
+```
+
+Pooling pulled the two larger differences toward zero and made them less
+certain. The largest, `Adult` − `Middle_age`, shrank from
+`r sprintf("%.2f", k0$estimate[2])` to `r sprintf("%.2f", k$estimate[2])`, and
+the probability that the `Adult` mean is higher fell from
+`r sprintf("%.3f", k0$p_greater[2])` to `r sprintf("%.3f", k$p_greater[2])`.
+The smallest, `Adult` − `Elderly`, hardly moved, and its interval narrowed:
+pooling also lends the less certain `Elderly` mean some of the information in
+the other groups.
+The between-group sd was estimated at `r sprintf("%.2f", tau[1])` (95% CrI
+`r sprintf("%.2f", tau[2])` to `r sprintf("%.2f", tau[3])`): with three groups
+the data say little about it, so its posterior is wide and the shrinkage is
+moderate.
+
+This shrinkage is the Bayesian answer to multiple comparisons. Without pooling,
+each probability is correct for its own contrast but, read across many
+contrasts, confident wrong conclusions add up, as with unadjusted pairwise
+tests. Pooling makes the estimates themselves more cautious instead of raising
+the bar for each test. The validation study (`analysis/validation.qmd`,
+section 2.2) measures how well this controls false positives and what it costs
+in power.
 
 # 5. Classical approaches to multi-group testing
 
@@ -233,7 +294,6 @@ groups `Adult` and `Middle_age`.
 #| label: side-by-side
 #| code-summary: Tukey HSD and Bayesian estimation side by side
 hsd <- res_hsd$Age
-est_ci <- function(est, lower, upper) sprintf("%.2f [%.2f, %.2f]", est, lower, upper)
 side <- do.call(rbind, lapply(seq_len(nrow(k)), function(i) {
     # Tukey reports later level minus earlier level; flip it to match
     h <- hsd[paste0(k$group2[i], "-", k$group1[i]), ]
@@ -250,15 +310,19 @@ side <- do.call(rbind, lapply(seq_len(nrow(k)), function(i) {
 knitr::kable(side, format = "pipe")
 ```
 
-The estimates agree closely. Tukey's intervals are adjusted for the three
-comparisons and assume equal variances; the Bayesian intervals are not
-adjusted, but allow each group its own variance.
+Both methods find the clearest difference between `Adult` and `Middle_age`.
+The Bayesian estimates are smaller than Tukey's, because partial pooling
+shrinks them toward each other. Both temper the three comparisons, in
+different ways: Tukey's test widens the intervals and raises the p-values;
+partial pooling shrinks the estimates. Tukey's test also assumes equal
+variances, while the Bayesian model allows each group its own.
 
 # 6. Benchmarking speed
 
 Fitting a Bayesian model requires compiling the model to C++ and running the
-MCMC sampler. `bayes_compare()` compiles the model only once per R session and
-reuses it for every later comparison, of any dataset and any number of groups.
+MCMC sampler. `bayes_compare()` compiles each model (with and without pooling)
+only once per R session and reuses it for every later comparison, of any
+dataset and any number of groups.
 
 ```{r}
 #| label: table-comparison
@@ -292,8 +356,9 @@ knitr::kable(
 )
 ```
 
-Once the model is compiled, a comparison takes about a second: slower than
-ANOVA, but fast enough for routine use.
+Once the model is compiled, a comparison with partial pooling takes about two
+seconds here, with the four chains run in parallel (without pooling, about
+one): slower than ANOVA, but fast enough for routine use.
 
 # 7. Conclusions
 
@@ -312,6 +377,7 @@ writeLines(strwrap(report_methods(res)))
 
 # Bibliography
 
+- Gelman, Andrew, Jennifer Hill, and Masanao Yajima. 2012. "Why We (Usually) Don't Have to Worry About Multiple Comparisons." *Journal of Research on Educational Effectiveness* 5 (2): 189–211.
 - Kruschke, John K. 2013. "Bayesian Estimation Supersedes the t Test." *Journal of Experimental Psychology: General* 142 (2): 573–603.
 - Makowski, Dominique, Mattan S. Ben-Shachar, S. H. Annabel Chen, and Daniel Lüdecke. 2019. "Indices of Effect Existence and Significance in the Bayesian Framework." *Frontiers in Psychology* 10: 2767.
 

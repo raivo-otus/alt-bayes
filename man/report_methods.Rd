@@ -13,11 +13,16 @@ report_methods(x)
 A single string.
 }
 \description{
-A methods paragraph that states the model, the priors, the software, the
-sampler settings, the convergence checks and the quantities reported, in
-line with the Bayesian Analysis Reporting Guidelines (Kruschke 2021).
+A methods paragraph that states the model (with or without partial pooling
+of the group means), the priors, the software, the sampler settings, the
+convergence checks and the quantities reported, in line with the Bayesian
+Analysis Reporting Guidelines (Kruschke 2021).
 }
 \references{
+Gelman A, Hill J, Yajima M (2012). Why we (usually) don't have to worry
+about multiple comparisons. \emph{Journal of Research on Educational
+Effectiveness} 5(2), 189-211.
+
 Kruschke JK (2021). Bayesian analysis reporting guidelines. \emph{Nature Human
 Behaviour} 5, 1282-1291.
 }

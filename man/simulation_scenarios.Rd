@@ -8,13 +8,16 @@ simulation_scenarios()
 }
 \value{
 A data frame with one row per scenario: \code{scenario} (a name), \code{k},
-\code{n}, \code{n1}, \code{sd1}, \code{shift} and \code{dist}.
+\code{n}, \code{n1}, \code{sd1}, \code{shift}, \code{dist} and \code{pattern}.
 }
 \description{
 Each scenario fixes the number of groups, their sizes, their sds, the true
-difference and the distribution of the data. All groups have mean 0 and sd 1
-except that the first group may have another size (\code{n1}) and sd (\code{sd1}),
-and the last group has mean \code{shift}. Scenarios with \code{shift = 0} measure
-false positives; the others measure power.
+differences and the distribution of the data. All groups have sd 1 and \code{n}
+samples except that the first group may have another size (\code{n1}) and sd
+(\code{sd1}). The group means follow \code{pattern}: with \code{"one"}, all are 0 except
+the last, which is \code{shift}; with \code{"spread"}, they are evenly spaced from 0
+to \code{shift}. Scenarios with \code{shift = 0} measure false positives; the others
+measure power, and with \code{"one"} and more than 2 groups also false
+positives among the groups that do not differ.
 }
 \keyword{internal}

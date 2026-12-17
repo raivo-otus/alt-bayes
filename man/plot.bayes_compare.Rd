@@ -34,7 +34,8 @@ A ggplot object.
 Three standard figures:
 \itemize{
 \item \code{"groups"}: the posterior of each group mean (median, 66\% and \code{ci}
-credible intervals) beside the observed samples.
+credible intervals) beside the observed samples. With partial pooling, a
+diamond marks each group's sample mean, so the shrinkage shows.
 \item \code{"contrasts"}: the posterior of each difference between groups, with a
 line at zero, the region of practical equivalence shaded and the
 probabilities in the labels. This takes the place of the significance

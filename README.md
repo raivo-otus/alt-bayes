@@ -18,7 +18,10 @@ interpretation lays the foundation for wider adoption within the field of microb
 between two or more groups. It fits a robust Bayesian model (Student-t, with
 its own mean and sd for each group) with brms and reports every pairwise
 difference with a credible interval, the probability of its direction and the
-probability that it is negligible.
+probability that it is negligible. With three or more groups the group means
+are partially pooled (`pooling = "auto"`): they shrink toward each other
+unless the data set them clearly apart, which takes the place of a correction
+for multiple comparisons.
 
 ```r
 pkgload::load_all()                       # from the project root
@@ -35,7 +38,8 @@ report_table(res)                         # table for a report or paper
 
 `x` can also be a `SummarizedExperiment` or `TreeSummarizedExperiment`, whose
 `colData` is used. The first call in an R session compiles the Stan model
-(about a minute); later calls reuse it and take about a second.
+(about a minute; the models with and without pooling are compiled separately);
+later calls reuse it and take about a second.
 
 ## Reports
 
@@ -111,11 +115,12 @@ Each render writes a `.md` version, which is tracked and read on GitHub, and a
 self-contained `.html` version, which is not tracked. Add `--to html` or `--to gfm`
 to render only one of them.
 
-The validation study fits about 3000 models. Each worker compiles the Stan
-model once (about a minute and 1-2 GB of memory) and then fits a model in about
-half a second; with 4 workers the study takes about 15 minutes. Set the number of
-workers with `COMPENDIUM_WORKERS` (default: half of the cores), and lower it on
-a machine with little memory. `ALTBAYES_SIM_REPS=10` runs a quick check with 10
+The validation study fits about 5600 models. Each worker compiles the two Stan
+models once (about a minute and 1-2 GB of memory each) and then fits a model
+in about half a second without pooling and 2-8 seconds with it; with 4
+workers the study takes about an hour. Set the number of workers with
+`COMPENDIUM_WORKERS` (default: half of the cores), and lower it on a machine
+with little memory. `ALTBAYES_SIM_REPS=10` runs a quick check with 10
 replicates per scenario instead of 200.
 
 The models use a fixed seed, but posterior summaries can still differ slightly

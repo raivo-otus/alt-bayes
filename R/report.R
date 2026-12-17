@@ -45,13 +45,18 @@ report_text <- function(x, digits = 2) {
 
 #' Report the method of a group comparison
 #'
-#' A methods paragraph that states the model, the priors, the software, the
-#' sampler settings, the convergence checks and the quantities reported, in
-#' line with the Bayesian Analysis Reporting Guidelines (Kruschke 2021).
+#' A methods paragraph that states the model (with or without partial pooling
+#' of the group means), the priors, the software, the sampler settings, the
+#' convergence checks and the quantities reported, in line with the Bayesian
+#' Analysis Reporting Guidelines (Kruschke 2021).
 #'
 #' @inheritParams report_text
 #' @return A single string.
 #' @references
+#' Gelman A, Hill J, Yajima M (2012). Why we (usually) don't have to worry
+#' about multiple comparisons. *Journal of Research on Educational
+#' Effectiveness* 5(2), 189-211.
+#'
 #' Kruschke JK (2021). Bayesian analysis reporting guidelines. *Nature Human
 #' Behaviour* 5, 1282-1291.
 #' @export
@@ -60,22 +65,52 @@ report_methods <- function(x) {
     s <- x$settings
     sm <- s$sampler
     d <- x$diagnostics
-    model <- paste0(
-        "Differences in ", s$outcome, " between ", s$group, " groups were ",
-        "estimated with a Bayesian model in which ", s$outcome, " followed a ",
-        "Student-t distribution with a separate mean and standard deviation ",
-        "for each group and a shared degrees-of-freedom parameter, which ",
-        "makes the estimates robust to outliers (Kruschke 2013). ",
-        "The outcome was standardised before fitting; the priors, on that ",
-        "scale, were normal(0, 2.5) on the group means, normal(0, 1) on the ",
-        "log standard deviations and gamma(2, 0.1) on the degrees of freedom."
-    )
+    model <- if (.pooled(x)) {
+        tau <- .summarise_vec(x$draws$tau, s$ci)
+        paste0(
+            "Differences in ", s$outcome, " between ", s$group, " groups were ",
+            "estimated with a Bayesian model in which ", s$outcome,
+            " followed a Student-t distribution with a separate standard ",
+            "deviation for each group and a shared degrees-of-freedom ",
+            "parameter, which makes the estimates robust to outliers ",
+            "(Kruschke 2013). The group means were partially pooled: they ",
+            "were modelled as draws from a common normal distribution whose ",
+            "standard deviation (tau, the between-group standard deviation) ",
+            "was estimated from the data. This shrinks the group means toward ",
+            "each other, the more so the less the data tell them apart, and ",
+            "makes comparisons among many groups more cautious without a ",
+            "separate correction for multiple comparisons (Gelman, Hill and ",
+            "Yajima 2012). The outcome was standardised before fitting; the ",
+            "priors, on that scale, were normal(0, 2.5) on the overall mean, ",
+            "half-normal(0, 1) on tau, normal(0, 1) on the log standard ",
+            "deviations and gamma(2, 0.1) on the degrees of freedom. The ",
+            "posterior median of tau was ", .fmt(tau[1L]), " (",
+            format(100 * s$ci), "% CrI ", .fmt(tau[2L]), " to ",
+            .fmt(tau[3L]), ") in units of ", s$outcome, "."
+        )
+    } else {
+        paste0(
+            "Differences in ", s$outcome, " between ", s$group, " groups were ",
+            "estimated with a Bayesian model in which ", s$outcome,
+            " followed a Student-t distribution with a separate mean and ",
+            "standard deviation for each group and a shared ",
+            "degrees-of-freedom parameter, which makes the estimates robust ",
+            "to outliers (Kruschke 2013). The outcome was standardised before ",
+            "fitting; the priors, on that scale, were normal(0, 2.5) on the ",
+            "group means, normal(0, 1) on the log standard deviations and ",
+            "gamma(2, 0.1) on the degrees of freedom."
+        )
+    }
     software <- if (length(sm) > 0L) {
         paste0(
             " The model was fitted with brms ", sm$versions[["brms"]],
             " (B\u00fcrkner 2017) and rstan ", sm$versions[["rstan"]], ", with ",
             sm$chains, " chains of ", sm$iter, " iterations (", sm$warmup,
             " warmup)",
+            if (!is.null(sm$adapt_delta)) {
+                paste0(" and a target acceptance rate (adapt_delta) of ",
+                       sm$adapt_delta)
+            },
             if (!is.null(d)) paste0(", giving ", d$draws, " posterior draws"),
             "."
         )

@@ -4,10 +4,21 @@
 \alias{simulate_replicate}
 \title{Analyse one simulated dataset with every method}
 \usage{
-simulate_replicate(k, n, n1, sd1, shift, dist, chains = 4, iter = 2000)
+simulate_replicate(
+  k,
+  n,
+  n1,
+  sd1,
+  shift,
+  dist,
+  pattern = "one",
+  chains = 4,
+  iter = 2000
+)
 }
 \arguments{
-\item{k, n, n1, sd1, shift, dist}{A scenario; see \code{\link[=simulation_scenarios]{simulation_scenarios()}}.}
+\item{k, n, n1, sd1, shift, dist, pattern}{A scenario; see
+\code{\link[=simulation_scenarios]{simulation_scenarios()}}.}
 
 \item{chains, iter}{Passed to \code{\link[=bayes_compare]{bayes_compare()}}.}
 }
@@ -21,5 +32,10 @@ and pair of groups the estimate, interval, p-value or posterior
 probabilities, the true difference and the decision. A difference is
 declared when p < 0.05 (classical) or pd > 0.975 (Bayesian), the two-sided
 5\% level.
+}
+\details{
+The Bayesian methods are \code{"Bayesian"}, without pooling, and, with 3 or
+more groups, \code{"Bayesian pooled"}, with partial pooling of the group means
+(the default of \code{\link[=bayes_compare]{bayes_compare()}} there).
 }
 \keyword{internal}

@@ -23,7 +23,8 @@ utils::globalVariables(c("group", "value", "contrast", "ymin", "ymax",
 #'
 #' Three standard figures:
 #' * `"groups"`: the posterior of each group mean (median, 66% and `ci`
-#'   credible intervals) beside the observed samples.
+#'   credible intervals) beside the observed samples. With partial pooling, a
+#'   diamond marks each group's sample mean, so the shrinkage shows.
 #' * `"contrasts"`: the posterior of each difference between groups, with a
 #'   line at zero, the region of practical equivalence shaded and the
 #'   probabilities in the labels. This takes the place of the significance
@@ -73,10 +74,26 @@ plot.bayes_compare <- function(x, type = c("groups", "contrasts", "ppc"),
             alpha = 0.6, scale = 0.45
         )
     }
-    p +
+    p <- p +
         ggdist::stat_halfeye(.width = c(0.66, s$ci),
                              point_interval = "median_qi", alpha = 0.8,
-                             scale = 0.6) +
+                             scale = 0.6)
+    # With partial pooling, the sample means show how far each posterior
+    # mean was shrunk toward the others.
+    shrink <- .pooled(x) && !is.null(x$data)
+    if (shrink) {
+        means <- tapply(x$data[[s$outcome]],
+                        factor(x$data[[s$group]], levels = groups), mean)
+        means <- data.frame(group = factor(groups, levels = groups),
+                            value = as.vector(means[groups]))
+        p <- p + ggplot2::geom_point(
+            data = means, inherit.aes = FALSE,
+            ggplot2::aes(x = group, y = value), shape = 23, size = 2.5,
+            fill = "white", colour = "grey20",
+            position = ggplot2::position_nudge(x = -0.08)
+        )
+    }
+    p +
         ggplot2::scale_fill_manual(values = .group_colours(groups),
                                    guide = "none") +
         ggplot2::scale_colour_manual(values = .group_colours(groups),
@@ -85,8 +102,10 @@ plot.bayes_compare <- function(x, type = c("groups", "contrasts", "ppc"),
             x = s$group, y = s$outcome,
             title = paste("Group means of", s$outcome),
             subtitle = paste0(
-                "Posterior of each mean: median, 66% and ",
+                "Posterior of each ",
+                if (.pooled(x)) "partially pooled ", "mean: median, 66% and ",
                 format(100 * s$ci), "% CrI",
+                if (shrink) "; diamonds: sample means",
                 if (show.data && !is.null(x$data)) "; dots: samples"
             )
         ) +

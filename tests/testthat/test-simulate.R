@@ -4,6 +4,17 @@ test_that("scenarios are complete and uniquely named", {
     expect_false(anyDuplicated(s$scenario) > 0)
     expect_true(all(s$dist %in% c("normal", "t3", "outliers", "skewed")))
     expect_true(any(s$shift == 0) && any(s$shift != 0))
+    expect_true(all(s$pattern %in% c("one", "spread")))
+    # many groups, for the multiplicity question
+    expect_true(any(s$k == 10 & s$shift == 0))
+})
+
+test_that("the spread pattern spaces the means evenly", {
+    set.seed(5)
+    d <- simulate_groups(k = 5, n = 10, shift = 2, pattern = "spread")
+    expect_equal(attr(d, "mu"), c(g1 = 0, g2 = 0.5, g3 = 1, g4 = 1.5, g5 = 2))
+    expect_equal(attr(simulate_groups(3, 5), "mu"), c(g1 = 0, g2 = 0, g3 = 0))
+    expect_error(simulate_groups(3, 5, pattern = "zigzag"))
 })
 
 test_that("simulated groups have the right sizes and means", {
@@ -65,7 +76,7 @@ test_that("the summary counts errors, power and coverage", {
     # two replicates of a 3-group scenario: g1 - g2 is null, the rest not
     results <- data.frame(
         scenario = "s", method = "M", k = 3L, n = 10L, n1 = 10L, sd1 = 1,
-        shift = 1, dist = "normal",
+        shift = 1, dist = "normal", pattern = "one",
         tar_batch = 1L, tar_rep = rep(1:2, each = 3),
         group1 = c("g1", "g1", "g2"), group2 = c("g2", "g3", "g3"),
         truth = c(0, -1, -1),
@@ -85,6 +96,12 @@ test_that("the summary counts errors, power and coverage", {
     # null rows: [0.1, 0.9] misses 0 (twice); non-null rows all cover -1
     # except [-0.5, 0.9] (twice)
     expect_equal(s$coverage, 2 / 6)
+    expect_equal(s$coverage_null, 0)
+    expect_equal(s$coverage_alt, 2 / 4)
+    # non-null estimates -0.8, 0.2, -0.8, 0.2 against -1: errors 0.2, 1.2,
+    # 0.2, 1.2 toward zero
+    expect_equal(s$bias_alt, -0.7)
+    expect_true(is.na(s$divergent))
     expect_equal(s$equivalence, 1)
     expect_equal(s$converged, 1)
     expect_equal(s$seconds, 2)
@@ -95,9 +112,12 @@ test_that("one replicate gives rows for every method and pair", {
     set.seed(4)
     out <- simulate_replicate(k = 3, n = 8, n1 = 8, sd1 = 1, shift = 1,
                               dist = "normal", chains = 2, iter = 1000)
-    expect_equal(nrow(out), 5 * 3)
+    expect_equal(nrow(out), 6 * 3)
     expect_setequal(unique(out$method),
-                    c("Bayesian", "Welch", "Tukey", "Games-Howell", "Dunn"))
+                    c("Bayesian", "Bayesian pooled", "Welch", "Tukey",
+                      "Games-Howell", "Dunn"))
+    expect_equal(out$truth[out$method == "Bayesian pooled"], c(0, -1, -1))
+    expect_type(out$divergent, "logical")
     expect_equal(out$truth[out$method == "Bayesian"], c(0, -1, -1))
     expect_type(out$detect, "logical")
 })

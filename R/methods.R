@@ -80,23 +80,43 @@
     out
 }
 
+.pooled <- function(x) {
+    identical(x$settings$pooling, "partial")
+}
+
+# Posterior median and CrI of the between-group sd, as text; NULL without
+# pooling.
+.tau_line <- function(x, digits = 2) {
+    if (!.pooled(x)) {
+        return(NULL)
+    }
+    s <- .summarise_vec(x$draws$tau, x$settings$ci)
+    paste0("Between-group sd of the means (tau): ",
+           .fmt_ci(s[1L], s[2L], s[3L], digits))
+}
+
 .header <- function(x) {
     s <- x$settings
     sampler <- if (length(s$sampler) > 0L) {
         paste0("; ", s$sampler$chains, " chains x ",
                s$sampler$iter - s$sampler$warmup, " draws")
     }
+    model <- if (.pooled(x)) {
+        "partially pooled means and group-specific sds"
+    } else {
+        "group-specific means and sds"
+    }
     c(
         paste0("Bayesian group comparison: ", s$outcome, " by ", s$group),
-        paste0("Robust (Student-t) model with group-specific means and sds",
-               sampler)
+        paste0("Robust (Student-t) model with ", model, sampler)
     )
 }
 
 #' Print a group comparison
 #'
-#' Shows the group means and sds, the contrasts and a one-line diagnostics
-#' check. Estimates are posterior medians with credible intervals.
+#' Shows the group means and sds, the between-group sd with partial pooling,
+#' the contrasts and a one-line diagnostics check. Estimates are posterior
+#' medians with credible intervals.
 #'
 #' @param x A `bayes_compare` object from [bayes_compare()].
 #' @param ... Not used.
@@ -106,6 +126,10 @@ print.bayes_compare <- function(x, ...) {
     cat(.header(x), sep = "\n")
     cat("\nGroups (posterior median [", .ci_label(x), "])\n", sep = "")
     .print_table(.group_display(x))
+    tau <- .tau_line(x)
+    if (!is.null(tau)) {
+        cat(tau, "\n", sep = "")
+    }
     cat("\nContrasts (posterior median [", .ci_label(x), "])\n", sep = "")
     .print_table(.contrast_display(x))
     cat("\nP(>0): probability that the first mean of the contrast is greater.\n")
@@ -154,7 +178,11 @@ print.summary.bayes_compare <- function(x, ...) {
     s <- obj$settings$sampler
     if (length(s) > 0L) {
         cat("\nSampler: ", s$chains, " chains, ", s$iter, " iterations (",
-            s$warmup, " warmup), seed ", if (is.null(s$seed)) "random" else s$seed,
+            s$warmup, " warmup), ",
+            if (!is.null(s$adapt_delta)) {
+                paste0("adapt_delta ", s$adapt_delta, ", ")
+            },
+            "seed ", if (is.null(s$seed)) "random" else s$seed,
             "\nVersions: ",
             paste(names(s$versions), s$versions, collapse = ", "), "\n",
             sep = "")

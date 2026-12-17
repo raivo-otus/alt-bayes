@@ -9,12 +9,14 @@
 #'
 #' @param fit A `brmsfit`.
 #' @return A one-row data frame: `max_rhat`, `min_ess_bulk`, `min_ess_tail`
-#'   (over the group means and sds and nu), `divergent` (divergent
-#'   transitions), `max_treedepth` (transitions that hit the maximum tree
-#'   depth), `draws` (post-warmup draws) and `ok` (all checks pass).
+#'   (over the group means and sds, nu and, with partial pooling, the group
+#'   effects and their sd), `divergent` (divergent transitions),
+#'   `max_treedepth` (transitions that hit the maximum tree depth), `draws`
+#'   (post-warmup draws) and `ok` (all checks pass).
 #' @noRd
 .diagnose <- function(fit) {
-    variables <- grep("^b_|^nu$", posterior::variables(fit), value = TRUE)
+    variables <- grep("^b_|^sd_|^r_|^nu$", posterior::variables(fit),
+                      value = TRUE)
     s <- posterior::summarise_draws(
         posterior::as_draws_df(fit, variable = variables),
         "rhat", "ess_bulk", "ess_tail"
@@ -57,8 +59,9 @@
     warning(
         "the sampler may not have converged:\n",
         paste0("  * ", problems, collapse = "\n"),
-        "\nTry more iterations (`iter`) or, after divergent transitions, ",
-        "`control = list(adapt_delta = 0.99)`. Check `plot(x, type = \"ppc\")`.",
+        "\nTry more iterations (`iter`) or, after divergent transitions, a ",
+        "higher `adapt_delta` in `control` (the default is 0.8 without pooling ",
+        "and 0.999 with partial pooling). Check `plot(x, type = \"ppc\")`.",
         call. = FALSE
     )
 }
